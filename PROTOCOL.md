@@ -33,7 +33,8 @@ the handshake.
 3. The phone runs **`Noise_IKpsk1_25519_ChaChaPoly_SHA256`** with the secret as the PSK. Message 1
    carries the phone's static key encrypted to the PC; the PC accepts it only if it decrypts
    with the current secret, then stores the phone's public key as trusted and closes the
-   pairing window.
+   pairing window to every other phone. Until the window expires, that phone may repeat the
+   handshake (its retry when the PC's answer is lost), as long as it is still trusted.
 
 Someone who only sees the QR code later, or sniffs the traffic, cannot pair: the window is
 single-use and short-lived, and the PSK is mixed into the key schedule (wrong secret → message

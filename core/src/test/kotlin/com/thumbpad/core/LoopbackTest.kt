@@ -9,7 +9,15 @@ import com.thumbpad.core.net.TrustStore
 import com.thumbpad.core.protocol.KeyCode
 import com.thumbpad.core.protocol.MouseButton
 import com.thumbpad.core.protocol.PowerAction
+import com.thumbpad.core.crypto.IkHandshake
+import com.thumbpad.core.crypto.secureRandom
+import com.thumbpad.core.protocol.HandshakePayload
+import com.thumbpad.core.protocol.Protocol
+import com.thumbpad.core.protocol.Wire
+import java.net.DatagramPacket
+import java.net.DatagramSocket
 import java.net.InetSocketAddress
+import java.net.SocketTimeoutException
 import java.util.Collections
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +29,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -87,6 +96,36 @@ class LoopbackTest {
         again.start(scope)
         withTimeout(5_000) { again.state.first { it is ClientState.Connected } }
         again.close()
+    }
+
+    /** Sends one raw message 1 from [phone]; true if the PC answered. */
+    private fun handshake(phone: KeyPair, psk: ByteArray?, timestamp: Long): Boolean = DatagramSocket().use { socket ->
+        val type = if (psk != null) Wire.PAIR_INIT else Wire.HANDSHAKE_INIT
+        val index = secureRandom.nextInt(Int.MAX_VALUE - 1) + 1
+        val noise = IkHandshake.initiator(phone, pcKey.publicKey, Protocol.prologue(type, index), psk)
+        val packet = Wire.handshake(type, index, noise.writeMessage1(HandshakePayload.init(timestamp, "Phone")))
+        socket.soTimeout = 1_000
+        socket.send(DatagramPacket(packet, packet.size, address().first()))
+        val reply = DatagramPacket(ByteArray(2048), 2048)
+        try {
+            socket.receive(reply)
+            reply.data[0] == Wire.HANDSHAKE_RESP
+        } catch (_: SocketTimeoutException) {
+            false
+        }
+    }
+
+    @Test
+    fun `a phone whose pairing answer was lost can retry, no one else can`() {
+        server.start(scope)
+        val phone = KeyPair.generate()
+        val secret = server.startPairing()
+        assertTrue(handshake(phone, secret, timestamp = 1)) // the answer is "lost"
+        server.cancelPairing() // the PC app closes its pairing dialog once paired
+        assertTrue(handshake(phone, secret, timestamp = 2)) // the retry is answered
+        assertFalse(handshake(KeyPair.generate(), secret, timestamp = 3)) // still single use
+        trusted.clear() // the user removes the phone
+        assertFalse(handshake(phone, secret, timestamp = 4))
     }
 
     @Test

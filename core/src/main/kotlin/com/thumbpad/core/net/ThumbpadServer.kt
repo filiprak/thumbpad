@@ -88,7 +88,8 @@ class ThumbpadServer(
         val pressed = HashSet<MouseButton>()
     }
 
-    private class Pairing(val secret: ByteArray, val expiresAt: Long)
+    /** An open pairing window; [pairedKey] is the phone that used it (then only it may again). */
+    private class Pairing(val secret: ByteArray, val expiresAt: Long, val pairedKey: ByteArray? = null)
 
     private val sessions = ConcurrentHashMap<Int, Peer>()
     private val lastTimestamp = ConcurrentHashMap<String, Long>()
@@ -148,8 +149,12 @@ class ThumbpadServer(
         return secret
     }
 
+    /**
+     * Closes the pairing window. A window a phone already used stays open for that phone alone
+     * until it expires: if the PC's answer was lost, the phone's retry must still be answered.
+     */
     fun cancelPairing() {
-        pairing = null
+        pairing = pairing?.takeIf { it.pairedKey != null }
     }
 
     /** Ends the sessions of a phone that was removed from the trust store. */
@@ -190,10 +195,17 @@ class ThumbpadServer(
         if (last != null && timestamp <= last && sessions.values.any { it.keyId == id }) return
 
         if (isPairing) {
-            if (pairing !== pairingNow) return // used by a concurrent handshake
-            pairing = null // single use
-            trust.add(phoneKey, phoneName)
-            _events.tryEmit(ServerEvent.Paired(id, phoneName))
+            val pairedKey = pairingNow!!.pairedKey
+            if (pairing !== pairingNow) return // changed by a concurrent call
+            if (pairedKey == null) {
+                // Single use: from now on only this phone may use the window (to retry if our
+                // answer is lost), and only while it stays trusted
+                pairing = Pairing(pairingNow.secret, pairingNow.expiresAt, phoneKey)
+                trust.add(phoneKey, phoneName)
+                _events.tryEmit(ServerEvent.Paired(id, phoneName))
+            } else if (!pairedKey.contentEquals(phoneKey) || !trust.isTrusted(phoneKey)) {
+                return
+            }
         }
         lastTimestamp[id] = timestamp
 
