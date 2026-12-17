@@ -5,6 +5,10 @@ import com.thumbpad.core.update.Release
 import com.thumbpad.core.update.ReleaseAsset
 import com.thumbpad.core.update.Updater
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.attribute.PosixFilePermissions
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -37,9 +41,34 @@ object DesktopUpdater {
     fun assetFor(release: Release): ReleaseAsset? = release.asset(assetName)
 
     suspend fun download(asset: ReleaseAsset, onProgress: (Float) -> Unit): File {
-        val dir = File(System.getProperty("java.io.tmpdir"), "thumbpad-updates").apply { mkdirs() }
-        dir.listFiles()?.forEach { it.delete() }
+        val dir = withContext(Dispatchers.IO) { privateDir() }
         return Updater.download(asset, File(dir, asset.name), userAgent, onProgress)
+    }
+
+    /**
+     * An empty folder only this user can write to. On Linux that is the per-user cache, not the
+     * shared /tmp, where another account could create the folder first and swap the .deb between
+     * the checksum check and its installation as root. Windows' temp folder is already per-user
+     * (and the per-user MSI installs without elevation).
+     */
+    private fun privateDir(): File {
+        val dir = if (isWindows) {
+            File(System.getProperty("java.io.tmpdir"), "thumbpad-updates")
+        } else {
+            val cache = System.getenv("XDG_CACHE_HOME")?.takeIf { it.isNotBlank() } ?: "${System.getProperty("user.home")}/.cache"
+            File(cache, "thumbpad/updates")
+        }
+        val path = dir.toPath()
+        Files.createDirectories(path)
+        if (!isWindows) {
+            val owner = Files.getOwner(path, LinkOption.NOFOLLOW_LINKS).name
+            if (Files.isSymbolicLink(path) || owner != System.getProperty("user.name")) {
+                throw IOException("The update folder $dir isn't private to this user")
+            }
+            Files.setPosixFilePermissions(path, PosixFilePermissions.fromString("rwx------"))
+        }
+        dir.listFiles()?.forEach { it.deleteRecursively() }
+        return dir
     }
 
     /**
