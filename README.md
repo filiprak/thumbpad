@@ -23,7 +23,7 @@ end-to-end encrypted, so nobody else on the same network can move your mouse.
   volume (down / mute / up) and a Right button that can be held. Speeds, acceleration and
   scrolling are adjustable in Settings.
 - **Keyboard and controls:** type on the computer with the phone's keyboard (including
-  suggestions and swipe typing), change its volume or mute it, and put it to sleep or shut it
+  suggestions and swipe typing; touch the pad to close it), change its volume or mute it, and put it to sleep or shut it
   down (the phone asks first). On Linux, letters and symbols are typed as on a US-based keyboard
   layout; other characters (such as ą or é) go through Ctrl+Shift+U Unicode entry, which GTK
   and IBus apps understand.

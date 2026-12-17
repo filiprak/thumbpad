@@ -153,7 +153,7 @@ fun TouchpadScreen(vm: AppViewModel, screen: Screen.Touchpad, onScanAgain: () ->
                 }
             }
             Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = ThumbpadTheme.spacing.screen)) {
-                Pad(detector, strip = settings.scrollStrip)
+                Pad(detector, strip = settings.scrollStrip, keyboardOpen = keyboardOpen) { keyboardOpen = false }
                 if (state is ClientState.Failed) {
                     Box(Modifier.align(Alignment.Center).padding(ThumbpadTheme.spacing.lg)) {
                         if (state.reason == ClientState.Reason.PairingFailed) {
@@ -233,10 +233,15 @@ private fun PowerDialog(pcName: String, onAction: (PowerAction) -> Unit, onDismi
     }
 }
 
-/** The touch surface: every pointer event goes to the [GestureDetector]. */
+/**
+ * The touch surface: every pointer event goes to the [GestureDetector]. While the keyboard is
+ * open, touching the pad closes it instead, like tapping outside a text field: that gesture
+ * (until every finger is up) reaches the PC as nothing.
+ */
 @Composable
-private fun Pad(detector: GestureDetector, strip: Boolean) {
+private fun Pad(detector: GestureDetector, strip: Boolean, keyboardOpen: Boolean, onCloseKeyboard: () -> Unit) {
     var fingers by remember { mutableIntStateOf(0) }
+    val closeKeyboard by rememberUpdatedState(if (keyboardOpen) onCloseKeyboard else null)
     val color by animateColorAsState(
         if (fingers > 0) ThumbpadTheme.colors.surfacePressed else ThumbpadTheme.colors.surface,
         tween(ThumbpadTheme.sizes.motionFast),
@@ -256,12 +261,22 @@ private fun Pad(detector: GestureDetector, strip: Boolean) {
             .border(ThumbpadTheme.sizes.border, ThumbpadTheme.colors.outline, ThumbpadTheme.shapes.pad)
             .pointerInput(detector) {
                 awaitPointerEventScope {
+                    var down = 0
+                    var swallowing = false
                     while (true) {
                         detector.padWidth = size.width / density
                         val event = awaitPointerEvent()
                         val pressed = event.changes.filter { it.pressed }
                             .associate { it.id.value to (it.position.x / density to it.position.y / density) }
-                        detector.update(event.changes.first().uptimeMillis, pressed)
+                        if (down == 0 && pressed.isNotEmpty()) {
+                            closeKeyboard?.let { close -> close(); swallowing = true }
+                        }
+                        if (swallowing) {
+                            if (pressed.isEmpty()) swallowing = false
+                        } else {
+                            detector.update(event.changes.first().uptimeMillis, pressed)
+                        }
+                        down = pressed.size
                         fingers = pressed.size
                         event.changes.forEach { it.consume() }
                     }
