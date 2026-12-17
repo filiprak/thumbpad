@@ -85,14 +85,8 @@ fun SettingsScreen(vm: AppViewModel, updates: UpdateViewModel) {
                 SwitchRow("Natural scrolling", settings.naturalScroll, { v -> vm.updateSettings { it.copy(naturalScroll = v) } },
                     description = "Content moves with your fingers, like on the phone")
                 RowDivider()
-                SwitchRow("Tap to click", settings.tapToClick, { v -> vm.updateSettings { it.copy(tapToClick = v) } },
-                    description = "One finger: left · two: right · three: middle. Three quick taps: click and type.")
-                RowDivider()
-                SwitchRow("Tap and drag", settings.tapAndDrag, { v -> vm.updateSettings { it.copy(tapAndDrag = v) } },
-                    description = "Tap, then touch again and move to drag. Single taps click a moment later.")
-                RowDivider()
                 SwitchRow("Scroll strip", settings.scrollStrip, { v -> vm.updateSettings { it.copy(scrollStrip = v) } },
-                    description = "Slide one finger along the pad's left edge to scroll")
+                    description = "Slide one finger along the pad's right edge to scroll")
             }
 
             SectionHeader("Updates")

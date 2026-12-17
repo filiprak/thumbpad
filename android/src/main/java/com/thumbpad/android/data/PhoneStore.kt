@@ -36,18 +36,17 @@ data class PadSettings(
     val acceleration: Float = 1f,
     val scrollSpeed: Float = 1f,
     val naturalScroll: Boolean = true,
-    val tapToClick: Boolean = true,
-    val tapAndDrag: Boolean = true,
     val scrollStrip: Boolean = true,
 ) {
+    // Tap to click and tap-and-drag are always on: with no Left button they are the only
+    // left click and the only way to drag (settings saved by older versions are ignored)
+
     /** [stripWidthDp]: the scroll strip's drawn width (a design token). */
     fun toConfig(stripWidthDp: Float) = PadConfig(
         pointerSpeed = pointerSpeed,
         acceleration = acceleration,
         scrollSpeed = scrollSpeed,
         naturalScroll = naturalScroll,
-        tapToClick = tapToClick,
-        tapAndDrag = tapAndDrag,
         scrollStrip = scrollStrip,
         scrollStripWidth = stripWidthDp,
     )

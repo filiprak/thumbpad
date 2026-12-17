@@ -1,10 +1,13 @@
 package com.thumbpad.android.ui.screens
 
 import android.os.SystemClock
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -44,10 +47,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -65,14 +72,15 @@ import com.thumbpad.core.protocol.PowerAction
 import com.thumbpad.ui.components.AppDialog
 import com.thumbpad.ui.components.Banner
 import com.thumbpad.ui.components.ButtonStyle
-import com.thumbpad.ui.components.IconAction
 import com.thumbpad.ui.components.PillButton
 import com.thumbpad.ui.components.StatusPill
 import com.thumbpad.ui.components.Tone
 import com.thumbpad.ui.components.TopBar
 import com.thumbpad.ui.theme.ThumbpadIcons
 import com.thumbpad.ui.theme.ThumbpadTheme
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -125,6 +133,7 @@ fun TouchpadScreen(vm: AppViewModel, screen: Screen.Touchpad, onScanAgain: () ->
     }
 
     var powerDialog by remember { mutableStateOf(false) }
+    var volumeOpen by remember { mutableStateOf(false) }
 
     val state = session?.state
     val connected = state is ClientState.Connected
@@ -143,15 +152,8 @@ fun TouchpadScreen(vm: AppViewModel, screen: Screen.Touchpad, onScanAgain: () ->
                     else -> StatusPill("Connecting…", Tone.Pending)
                 }
             }
-            Toolbar(
-                enabled = connected,
-                keyboardOpen = keyboardOpen,
-                onKeyboard = { keyboardOpen = !keyboardOpen },
-                onKey = { key -> vm.activeClient?.key(key) },
-                onPower = { powerDialog = true },
-            )
             Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = ThumbpadTheme.spacing.screen)) {
-                Pad(detector, enabled = connected, strip = settings.scrollStrip)
+                Pad(detector, strip = settings.scrollStrip)
                 if (state is ClientState.Failed) {
                     Box(Modifier.align(Alignment.Center).padding(ThumbpadTheme.spacing.lg)) {
                         if (state.reason == ClientState.Reason.PairingFailed) {
@@ -172,18 +174,35 @@ fun TouchpadScreen(vm: AppViewModel, screen: Screen.Touchpad, onScanAgain: () ->
                     }
                 }
             }
+            // Everything to tap sits in one row at the bottom, within the thumb's reach. Tapping the
+            // pad is the left click, so that button's place goes to these actions.
             Row(
                 Modifier.fillMaxWidth().padding(ThumbpadTheme.spacing.screen),
                 horizontalArrangement = Arrangement.spacedBy(ThumbpadTheme.spacing.sm),
             ) {
-                PadButton("Left", Modifier.weight(1f)) { down -> output.button(MouseButton.Left, down) }
-                PadButton("Right", Modifier.weight(1f)) { down -> output.button(MouseButton.Right, down) }
+                ActionButton(ThumbpadIcons.Power, "Shut down or sleep", Modifier.weight(1f), active = powerDialog, enabled = connected) {
+                    powerDialog = true
+                }
+                ActionButton(
+                    ThumbpadIcons.Keyboard, if (keyboardOpen) "Hide keyboard" else "Type on the computer", Modifier.weight(1f),
+                    active = keyboardOpen, enabled = connected || keyboardOpen,
+                ) { keyboardOpen = !keyboardOpen }
+                ActionButton(ThumbpadIcons.VolumeUp, "Volume controls", Modifier.weight(1f), active = volumeOpen, enabled = connected) {
+                    volumeOpen = !volumeOpen
+                }
+                PadButton("Right", Modifier.weight(1.6f)) { down -> output.button(MouseButton.Right, down) }
             }
             // Holds the keyboard's focus; draws nothing
             AndroidView({ keyCapture })
         }
 
+        if (volumeOpen && connected) {
+            BackHandler { volumeOpen = false }
+            VolumePopup(onKey = { key -> vm.activeClient?.key(key) }, onDismiss = { volumeOpen = false })
+        }
+
         if (powerDialog) {
+            BackHandler { powerDialog = false }
             PowerDialog(
                 pcName = name,
                 onAction = { action ->
@@ -193,35 +212,6 @@ fun TouchpadScreen(vm: AppViewModel, screen: Screen.Touchpad, onScanAgain: () ->
                 onDismiss = { powerDialog = false },
             )
         }
-    }
-}
-
-/** Keyboard on the left; volume and power on the right. Quiet: the pad is the content. */
-@Composable
-private fun Toolbar(
-    enabled: Boolean,
-    keyboardOpen: Boolean,
-    onKeyboard: () -> Unit,
-    onKey: (KeyCode) -> Unit,
-    onPower: () -> Unit,
-) {
-    val tint = ThumbpadTheme.colors.textSecondary
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = ThumbpadTheme.spacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconAction(
-            ThumbpadIcons.Keyboard,
-            if (keyboardOpen) "Hide keyboard" else "Type on the computer",
-            onKeyboard,
-            tint = if (keyboardOpen) ThumbpadTheme.colors.accent else tint,
-            enabled = enabled || keyboardOpen,
-        )
-        Spacer(Modifier.weight(1f))
-        IconAction(ThumbpadIcons.VolumeDown, "Volume down", { onKey(KeyCode.VolumeDown) }, tint = tint, enabled = enabled)
-        IconAction(ThumbpadIcons.VolumeMute, "Mute", { onKey(KeyCode.Mute) }, tint = tint, enabled = enabled)
-        IconAction(ThumbpadIcons.VolumeUp, "Volume up", { onKey(KeyCode.VolumeUp) }, tint = tint, enabled = enabled)
-        IconAction(ThumbpadIcons.Power, "Shut down or sleep", onPower, tint = tint, enabled = enabled)
     }
 }
 
@@ -245,7 +235,7 @@ private fun PowerDialog(pcName: String, onAction: (PowerAction) -> Unit, onDismi
 
 /** The touch surface: every pointer event goes to the [GestureDetector]. */
 @Composable
-private fun Pad(detector: GestureDetector, enabled: Boolean, strip: Boolean) {
+private fun Pad(detector: GestureDetector, strip: Boolean) {
     var fingers by remember { mutableIntStateOf(0) }
     val color by animateColorAsState(
         if (fingers > 0) ThumbpadTheme.colors.surfacePressed else ThumbpadTheme.colors.surface,
@@ -267,6 +257,7 @@ private fun Pad(detector: GestureDetector, enabled: Boolean, strip: Boolean) {
             .pointerInput(detector) {
                 awaitPointerEventScope {
                     while (true) {
+                        detector.padWidth = size.width / density
                         val event = awaitPointerEvent()
                         val pressed = event.changes.filter { it.pressed }
                             .associate { it.id.value to (it.position.x / density to it.position.y / density) }
@@ -278,24 +269,16 @@ private fun Pad(detector: GestureDetector, enabled: Boolean, strip: Boolean) {
             },
         contentAlignment = Alignment.Center,
     ) {
-        if (strip) ScrollStrip(Modifier.align(Alignment.CenterStart))
-        Text(
-            if (enabled) {
-                "Move one finger to point\nTap to click · two fingers to scroll\nTap twice and hold to drag\nTap three times to type" +
-                    if (strip) "\nSlide along the left edge to scroll" else ""
-            } else "",
-            style = ThumbpadTheme.type.bodySmall,
-            color = ThumbpadTheme.colors.textTertiary,
-            textAlign = TextAlign.Center,
-        )
+        if (strip) ScrollStrip(Modifier.align(Alignment.CenterEnd))
     }
 }
 
-/** The scroll strip along the pad's left edge: a hairline and up/down arrows. */
+/** The scroll strip along the pad's right edge: a hairline and up/down arrows. */
 @Composable
 private fun ScrollStrip(modifier: Modifier) {
     val colors = ThumbpadTheme.colors
     Row(modifier.fillMaxHeight()) {
+        Box(Modifier.width(ThumbpadTheme.sizes.divider).fillMaxHeight().background(colors.outline))
         Column(
             Modifier.width(ThumbpadTheme.sizes.scrollStrip).fillMaxHeight(),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -305,7 +288,105 @@ private fun ScrollStrip(modifier: Modifier) {
             Spacer(Modifier.height(ThumbpadTheme.spacing.xxl))
             Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(ThumbpadTheme.sizes.iconSmall), tint = colors.textTertiary)
         }
-        Box(Modifier.width(ThumbpadTheme.sizes.divider).fillMaxHeight().background(colors.outline))
+    }
+}
+
+/** A bottom-row action (keyboard, volume, power): an icon, accent-tinted while [active]. */
+@Composable
+private fun ActionButton(
+    icon: ImageVector,
+    description: String,
+    modifier: Modifier,
+    active: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = ThumbpadTheme.colors
+    val tint = when {
+        !enabled -> colors.textTertiary
+        active -> colors.accent
+        else -> colors.textSecondary
+    }
+    Box(
+        modifier
+            .height(ThumbpadTheme.sizes.padButtonHeight)
+            .clip(ThumbpadTheme.shapes.card)
+            .background(colors.surfaceHigh)
+            .clickable(enabled = enabled, onClick = onClick)
+            .semantics { contentDescription = description; role = Role.Button },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, Modifier.size(ThumbpadTheme.sizes.icon), tint = tint)
+    }
+}
+
+/**
+ * Volume down, mute and up, just above the bottom buttons (within the thumb's reach). Down and
+ * up repeat while held. Tapping anywhere else closes it.
+ */
+@Composable
+private fun VolumePopup(onKey: (KeyCode) -> Unit, onDismiss: () -> Unit) {
+    val spacing = ThumbpadTheme.spacing
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(ThumbpadTheme.colors.scrim)
+            .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
+    ) {
+        Row(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(start = spacing.screen, end = spacing.screen, bottom = ThumbpadTheme.sizes.padButtonHeight + spacing.screen + spacing.sm)
+                .fillMaxWidth()
+                .clip(ThumbpadTheme.shapes.dialog)
+                .background(ThumbpadTheme.colors.surfaceHigh)
+                .clickable(remember { MutableInteractionSource() }, indication = null) {} // swallow
+                .padding(spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        ) {
+            RepeatButton(ThumbpadIcons.VolumeDown, "Volume down", Modifier.weight(1f), repeat = true) { onKey(KeyCode.VolumeDown) }
+            RepeatButton(ThumbpadIcons.VolumeMute, "Mute", Modifier.weight(1f), repeat = false) { onKey(KeyCode.Mute) }
+            RepeatButton(ThumbpadIcons.VolumeUp, "Volume up", Modifier.weight(1f), repeat = true) { onKey(KeyCode.VolumeUp) }
+        }
+    }
+}
+
+/** Acts on touch down; with [repeat], keeps acting while held (after a short pause). */
+@Composable
+private fun RepeatButton(icon: ImageVector, description: String, modifier: Modifier, repeat: Boolean, onPress: () -> Unit) {
+    var pressed by remember { mutableStateOf(false) }
+    val latest by rememberUpdatedState(onPress)
+    Box(
+        modifier
+            .height(ThumbpadTheme.sizes.padButtonHeight)
+            .clip(ThumbpadTheme.shapes.card)
+            .background(if (pressed) ThumbpadTheme.colors.outlineStrong else ThumbpadTheme.colors.surface)
+            .semantics { contentDescription = description; role = Role.Button }
+            .pointerInput(repeat) {
+                coroutineScope {
+                    awaitEachGesture {
+                        awaitFirstDown().consume()
+                        pressed = true
+                        latest()
+                        val repeater = if (repeat) {
+                            launch {
+                                delay(REPEAT_DELAY_MS)
+                                while (true) {
+                                    latest()
+                                    delay(REPEAT_EVERY_MS)
+                                }
+                            }
+                        } else null
+                        waitForUpOrCancellation()?.consume()
+                        repeater?.cancel()
+                        pressed = false
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, Modifier.size(ThumbpadTheme.sizes.icon), tint = ThumbpadTheme.colors.textPrimary)
     }
 }
 
@@ -336,3 +417,5 @@ private fun PadButton(label: String, modifier: Modifier, onPress: (Boolean) -> U
 }
 
 private const val TICK_MS = 20L
+private const val REPEAT_DELAY_MS = 400L
+private const val REPEAT_EVERY_MS = 120L

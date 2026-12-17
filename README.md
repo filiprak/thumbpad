@@ -18,8 +18,10 @@ end-to-end encrypted, so nobody else on the same network can move your mouse.
 
 - **Gestures:** one finger moves the pointer (with adjustable acceleration), tap = left click,
   two-finger tap = right click, three-finger tap = middle click, two-finger scroll (both axes,
-  natural or classic), one-finger scroll along the pad's left edge, tap-and-drag, three quick
-  taps = click and open the keyboard, plus Left / Right buttons that can be held. Speeds, acceleration and tapping are adjustable in Settings.
+  natural or classic), one-finger scroll along the pad's right edge, tap-and-drag, three quick
+  taps = click and open the keyboard. Below the pad, within the thumb's reach: power, keyboard,
+  volume (down / mute / up) and a Right button that can be held. Speeds, acceleration and
+  scrolling are adjustable in Settings.
 - **Keyboard and controls:** type on the computer with the phone's keyboard (including
   suggestions and swipe typing), change its volume or mute it, and put it to sleep or shut it
   down (the phone asks first). On Linux, letters and symbols are typed as on a US-based keyboard

@@ -3,7 +3,6 @@ package com.thumbpad.android.touchpad
 import com.thumbpad.core.protocol.MouseButton
 import kotlin.math.abs
 import kotlin.math.hypot
-import kotlin.math.min
 
 /** What a recognized gesture does on the PC. */
 interface PadOutput {
@@ -28,9 +27,9 @@ data class PadConfig(
     val tapToClick: Boolean = true,
     /** Tap, then touch again and move: drags with the left button held (delays single taps a bit). */
     val tapAndDrag: Boolean = true,
-    /** One finger sliding in the strip along the pad's left edge scrolls vertically. */
+    /** One finger sliding in the strip along the pad's right edge scrolls vertically. */
     val scrollStrip: Boolean = true,
-    /** Width of that strip, in dp from the pad's left edge. */
+    /** Width of that strip, in dp from the pad's right edge. */
     val scrollStripWidth: Float = 40f,
 ) {
     companion object {
@@ -40,8 +39,9 @@ data class PadConfig(
 
 /**
  * Turns raw touches into mouse actions, laptop-touchpad style:
- * - one finger moves the pointer (with acceleration)
- * - two fingers scroll (both axes); one finger scrolls in the strip along the left edge
+ * - one finger moves the pointer (accelerated only above [ACCEL_FROM_SPEED], so slow moves stay
+ *   precise)
+ * - two fingers scroll (both axes); one finger scrolls in the strip along the right edge
  * - tap = left click, two-finger tap = right click, three-finger tap = middle click
  * - tap then touch-and-move = drag (left button held until the finger lifts)
  * - three quick taps = one click (puts the cursor where to type) and the phone keyboard opens;
@@ -76,6 +76,9 @@ class GestureDetector(var config: PadConfig, private val out: PadOutput) {
     private var quickTaps = 0
     private var lastTapEnd = Long.MIN_VALUE
 
+    /** The pad's width in dp (where the right-edge scroll strip starts); 0 until known. */
+    var padWidth: Float = 0f
+
     /** Fingers currently on the pad. */
     val fingerCount: Int get() = fingers.size
 
@@ -85,7 +88,9 @@ class GestureDetector(var config: PadConfig, private val out: PadOutput) {
         if (prev.isEmpty() && now.isNotEmpty()) {
             startGesture(timeMs)
             // A gesture that starts in the edge strip with one finger scrolls
-            if (config.scrollStrip && now.size == 1 && now.values.first().x <= config.scrollStripWidth) mode = Mode.Strip
+            if (config.scrollStrip && padWidth > 0 && now.size == 1 && now.values.first().x >= padWidth - config.scrollStripWidth) {
+                mode = Mode.Strip
+            }
         }
 
         for (id in now.keys - prev.keys) downAt[id] = now.getValue(id)
@@ -163,7 +168,10 @@ class GestureDetector(var config: PadConfig, private val out: PadOutput) {
         lastMoveTime = t
         // dp per ms, smoothed so one jittery event doesn't jerk the pointer
         speed = SPEED_SMOOTHING * speed + (1 - SPEED_SMOOTHING) * (hypot(dx, dy) / dt)
-        val gain = config.pointerSpeed * (1f + ACCELERATION * config.acceleration * min(speed, MAX_ACCEL_SPEED))
+        // No speed-up below ACCEL_FROM_SPEED: small, slow moves stay 1:1 and precise; above it the
+        // gain grows linearly up to the same maximum as before at MAX_ACCEL_SPEED
+        val boost = (speed.coerceIn(ACCEL_FROM_SPEED, MAX_ACCEL_SPEED) - ACCEL_FROM_SPEED) / (MAX_ACCEL_SPEED - ACCEL_FROM_SPEED)
+        val gain = config.pointerSpeed * (1f + ACCELERATION * config.acceleration * MAX_ACCEL_SPEED * boost)
         out.move(dx * gain, dy * gain)
     }
 
@@ -239,6 +247,8 @@ class GestureDetector(var config: PadConfig, private val out: PadOutput) {
         const val DRAG_WINDOW_MS = 200L
         const val ACCELERATION = 0.9f
         const val MAX_ACCEL_SPEED = 2.5f
+        /** Finger speed (dp/ms) below which the pointer is never accelerated. */
+        const val ACCEL_FROM_SPEED = 0.3f
         const val SPEED_SMOOTHING = 0.4f
     }
 }

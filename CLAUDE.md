@@ -59,7 +59,7 @@ after touching dependencies (R8 rules). Keep the build **warning-free** (no depr
 
 ## Scope (do not expand without the user asking)
 
-- Pointer: move, click (left/right/middle), scroll (both axes; one finger along the left edge),
+- Pointer: move, click (left/right/middle), scroll (both axes; one finger along the right edge),
   drag. Keyboard: text from the phone's keyboard plus editing and arrow keys. Controls: volume
   up/down/mute, sleep and shut down (confirmed on the phone). No other media keys, file
   transfer, clipboard or screen mirroring.

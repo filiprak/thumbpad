@@ -108,6 +108,15 @@ class GestureDetectorTest {
     }
 
     @Test
+    fun `slow small moves are never accelerated`() {
+        val d = detector(PadConfig(pointerSpeed = 1f, acceleration = 3f))
+        d.at(0, 1L to (100f to 0f))
+        d.at(50, 1L to (110f to 0f)) // 0.2 dp/ms: below the threshold
+        d.at(100, 1L to (120f to 0f))
+        assertEquals(20f, moved.first, 0.001f)
+    }
+
+    @Test
     fun `acceleration off keeps a constant speed`() {
         val d = detector(PadConfig(pointerSpeed = 2f, acceleration = 0f))
         d.at(0, 1L to (100f to 0f))
@@ -130,11 +139,11 @@ class GestureDetectorTest {
     }
 
     @Test
-    fun `one finger in the left edge strip scrolls instead of pointing`() {
-        val d = detector(PadConfig(scrollStripWidth = 40f))
-        d.at(0, 1L to (20f to 100f))
-        d.at(16, 1L to (25f to 140f)) // down 40dp, drifting right inside the gesture
-        d.at(32, 1L to (60f to 180f)) // leaving the strip mid-gesture keeps scrolling
+    fun `one finger in the right edge strip scrolls instead of pointing`() {
+        val d = detector(PadConfig(scrollStripWidth = 40f)).apply { padWidth = 300f }
+        d.at(0, 1L to (280f to 100f))
+        d.at(16, 1L to (275f to 140f)) // down 40dp, drifting left inside the gesture
+        d.at(32, 1L to (240f to 180f)) // leaving the strip mid-gesture keeps scrolling
         d.at(100)
         d.tick(1_000)
         assertEquals(0f to 0f, moved)
@@ -145,13 +154,13 @@ class GestureDetectorTest {
 
     @Test
     fun `tap in the strip still clicks and the strip can be turned off`() {
-        val d = detector(PadConfig(scrollStripWidth = 40f, tapAndDrag = false))
-        d.at(0, 1L to (20f to 100f)); d.at(80)
+        val d = detector(PadConfig(scrollStripWidth = 40f, tapAndDrag = false)).apply { padWidth = 300f }
+        d.at(0, 1L to (280f to 100f)); d.at(80)
         assertEquals(listOf("click Left"), log)
 
-        val off = detector(PadConfig(scrollStrip = false, scrollStripWidth = 40f))
-        off.at(200, 2L to (20f to 100f))
-        off.at(216, 2L to (20f to 140f))
+        val off = detector(PadConfig(scrollStrip = false, scrollStripWidth = 40f)).apply { padWidth = 300f }
+        off.at(200, 2L to (280f to 100f))
+        off.at(216, 2L to (280f to 140f))
         assertTrue(moved.second > 0)
         assertEquals(0f to 0f, scrolled)
     }
