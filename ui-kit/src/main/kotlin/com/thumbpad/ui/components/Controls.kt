@@ -17,6 +17,7 @@ import androidx.compose.material3.SliderState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -24,10 +25,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import com.thumbpad.ui.theme.ThumbpadTheme
 
-/** On/off setting: title, optional description, switch; the whole row toggles. */
+/**
+ * On/off setting: optional leading icon (lines up with [ListRow]s in the same card), title,
+ * optional description, switch; the whole row toggles.
+ */
 @Composable
 fun SwitchRow(
     title: String,
@@ -35,6 +40,7 @@ fun SwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     description: String? = null,
+    leading: ImageVector? = null,
 ) {
     val colors = ThumbpadTheme.colors
     Row(
@@ -45,6 +51,10 @@ fun SwitchRow(
             .padding(horizontal = ThumbpadTheme.spacing.lg, vertical = ThumbpadTheme.spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (leading != null) {
+            Icon(leading, null, Modifier.size(ThumbpadTheme.sizes.icon), tint = colors.textSecondary)
+            Spacer(Modifier.width(ThumbpadTheme.spacing.lg))
+        }
         Column(Modifier.weight(1f)) {
             Text(title, style = ThumbpadTheme.type.body, color = colors.textPrimary)
             if (description != null) Text(description, style = ThumbpadTheme.type.bodySmall, color = colors.textSecondary)

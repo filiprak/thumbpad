@@ -47,6 +47,7 @@ import com.thumbpad.ui.components.RowDivider
 import com.thumbpad.ui.components.SectionHeader
 import com.thumbpad.ui.components.Spinner
 import com.thumbpad.ui.components.StatusPill
+import com.thumbpad.ui.components.SwitchRow
 import com.thumbpad.ui.components.Tone
 import com.thumbpad.ui.theme.ThumbpadIcons
 import com.thumbpad.ui.theme.ThumbpadTheme
@@ -62,6 +63,7 @@ interface MainActions {
     fun retryInput()
     fun checkForUpdates()
     fun installUpdate(update: UpdateUi.Available)
+    fun setAutostart(enabled: Boolean)
 }
 
 @Composable
@@ -129,6 +131,22 @@ fun MainScreen(ui: DesktopUi, phones: List<PairedPhone>, connected: Set<String>,
                     leading = ThumbpadIcons.Lock,
                     leadingTint = ThumbpadTheme.colors.accent,
                 )
+                RowDivider()
+                if (ui.autostart != null) {
+                    SwitchRow(
+                        "Start with the computer",
+                        ui.autostart,
+                        actions::setAutostart,
+                        description = "Opens in the tray when you log in, ready for your phone",
+                        leading = ThumbpadIcons.Power,
+                    )
+                } else {
+                    ListRow(
+                        title = "Start with the computer",
+                        subtitle = "Available in the installed app",
+                        leading = ThumbpadIcons.Power,
+                    )
+                }
             }
             Spacer(Modifier.height(s.xl))
         }

@@ -39,6 +39,8 @@ end-to-end encrypted, so nobody else on the same network can move your mouse.
 - **Linux:** a virtual mouse and keyboard through the kernel's uinput, so it works on **Wayland** and X11.
   The `.deb` installs a udev rule giving the logged-in user access to `/dev/uinput`.
 - **Windows:** `SendInput` (pointer, keys and Unicode text). Per-user install, no admin rights.
+- **Tray and autostart:** the computer app lives in the system tray; turn on **Start with the
+  computer** in its main window to have it open in the tray when you log in.
 - **Updates:** both apps update themselves from the GitHub "latest" release
   (phone: **Settings → Updates**; computer: **Updates** in the main window), verifying the
   download's SHA-256.

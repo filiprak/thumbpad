@@ -20,6 +20,7 @@ import com.thumbpad.desktop.input.Unavailable
 import com.thumbpad.desktop.net.LocalNetwork
 import com.thumbpad.desktop.net.MdnsAdvertiser
 import com.thumbpad.desktop.store.DesktopStore
+import com.thumbpad.desktop.system.Autostart
 import com.thumbpad.desktop.system.PowerControl
 import com.thumbpad.desktop.update.DesktopUpdater
 import com.thumbpad.ui.components.QrMatrix
@@ -60,6 +61,8 @@ data class DesktopUi(
     val pairing: PairingUi? = null,
     val notice: String? = null,
     val update: UpdateUi = UpdateUi.Idle,
+    /** Whether the app starts when the user logs in; null when it can't (not installed). */
+    val autostart: Boolean? = null,
 )
 
 /** Owns the server, mDNS, input and update state; the UI only renders [ui] and calls actions. */
@@ -111,6 +114,12 @@ class DesktopController(private val store: DesktopStore = DesktopStore()) : Auto
             }
         }
         if (DesktopUpdater.isSupported) checkForUpdates(quiet = true)
+        if (Autostart.isSupported) {
+            scope.launch(Dispatchers.IO) {
+                Autostart.refresh()
+                _ui.update { it.copy(autostart = Autostart.isEnabled()) }
+            }
+        }
     }
 
     // --- Pairing -------------------------------------------------------------------------------
@@ -169,6 +178,18 @@ class DesktopController(private val store: DesktopStore = DesktopStore()) : Auto
     }
 
     private fun inputProblem(): String? = (injector as? Unavailable)?.reason
+
+    // --- Autostart -----------------------------------------------------------------------------
+
+    fun setAutostart(enabled: Boolean) {
+        if (!Autostart.isSupported) return
+        _ui.update { it.copy(autostart = enabled) }
+        scope.launch(Dispatchers.IO) {
+            val ok = Autostart.setEnabled(enabled)
+            _ui.update { it.copy(autostart = Autostart.isEnabled()) }
+            if (!ok) showNotice("Couldn't change the startup setting")
+        }
+    }
 
     // --- Power (asked for by a phone, confirmed there) ---------------------------------------
 

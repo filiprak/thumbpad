@@ -25,6 +25,7 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.thumbpad.desktop.store.DesktopStore
+import com.thumbpad.desktop.system.Autostart
 import com.thumbpad.desktop.store.PairedPhone
 import com.thumbpad.desktop.ui.MainActions
 import com.thumbpad.desktop.ui.MainScreen
@@ -52,7 +53,7 @@ fun main(args: Array<String>) {
     }
     showRequest.delete()
     val controller = DesktopController(store).apply { start() }
-    val startHidden = "--hidden" in args
+    val startHidden = Autostart.HIDDEN_ARG in args
     val hasTray = SystemTray.isSupported()
 
     application {
@@ -131,6 +132,7 @@ fun main(args: Array<String>) {
                     override fun retryInput() = controller.retryInput()
                     override fun checkForUpdates() = controller.checkForUpdates()
                     override fun installUpdate(update: UpdateUi.Available) = controller.installUpdate(update.release, ::quit)
+                    override fun setAutostart(enabled: Boolean) = controller.setAutostart(enabled)
                 })
             }
         }

@@ -24,13 +24,14 @@ class ScreenshotTest {
         override fun retryInput() {}
         override fun checkForUpdates() {}
         override fun installUpdate(update: UpdateUi.Available) {}
+        override fun setAutostart(enabled: Boolean) {}
     }
     private val phones = listOf(
         PairedPhone("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "Pixel 9", 1765900000000),
         PairedPhone("BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", "Galaxy Tab S9", 1765000000000),
     )
     // Anonymous example data only: these images are published (docs/screenshots, og-image)
-    private val base = DesktopUi("home-pc", 47474, listOf("192.168.1.20"))
+    private val base = DesktopUi("home-pc", 47474, listOf("192.168.1.20"), autostart = true)
 
     @Test
     fun main() = render("main", base.copy(update = UpdateUi.Available(Release(AppVersion(0, 2, 0), emptyList()))), setOf(phones[0].keyId))
