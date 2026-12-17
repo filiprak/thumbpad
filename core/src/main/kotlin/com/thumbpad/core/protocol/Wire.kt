@@ -69,7 +69,7 @@ internal object HandshakePayload {
     private fun readName(buf: ByteBuffer): String {
         val len = buf.get().toInt() and 0xFF
         val bytes = ByteArray(len).also { buf.get(it) }
-        return String(bytes, Charsets.UTF_8)
+        return DeviceName.clean(String(bytes, Charsets.UTF_8)) // invalid UTF-8 becomes U+FFFD
     }
 
     fun truncateUtf8(name: String): ByteArray {
@@ -77,4 +77,29 @@ internal object HandshakePayload {
         while (s.toByteArray(Charsets.UTF_8).size > Protocol.MAX_NAME_BYTES) s = s.dropLast(1)
         return s.toByteArray(Charsets.UTF_8)
     }
+}
+
+/** Device names come from the other side: only ever show or store them [clean]ed. */
+object DeviceName {
+    private const val ZWNJ = 0x200C
+    private const val ZWJ = 0x200D // both needed by some scripts and emoji
+    private val DROPPED = setOf(
+        Character.CONTROL, Character.FORMAT, Character.SURROGATE, Character.UNASSIGNED,
+        Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR,
+    ).map { it.toInt() }
+
+    /**
+     * Drops control and invisible format characters (including bidi overrides such as U+202E,
+     * which could make a name read as another) and line breaks, and collapses whitespace.
+     */
+    fun clean(name: String): String = buildString {
+        name.codePoints().forEach { c ->
+            when {
+                Character.isWhitespace(c) || Character.isSpaceChar(c) -> append(' ')
+                c == ZWNJ || c == ZWJ -> appendCodePoint(c)
+                Character.getType(c) in DROPPED -> Unit
+                else -> appendCodePoint(c)
+            }
+        }
+    }.replace(Regex(" {2,}"), " ").trim()
 }

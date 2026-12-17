@@ -55,6 +55,10 @@ a clock going back doesn't lock it out. Handshakes are rate-limited per source
 address (10/s) and overall (300/s), so one flooding sender can't lock real phones out. (A
 sender forging many source addresses can still use up the overall budget.)
 
+Device names (the phone's in message 1, the PC's in message 2 and the QR code) are shown and
+stored only after control characters, invisible format characters such as bidi overrides, and
+line breaks are removed, so a name can't pose as another.
+
 ## Packets (UDP, default port 47474)
 
 ```

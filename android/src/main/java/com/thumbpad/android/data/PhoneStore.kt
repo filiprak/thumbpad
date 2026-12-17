@@ -10,6 +10,7 @@ import com.thumbpad.core.crypto.fromBase64Url
 import com.thumbpad.core.crypto.keyId
 import com.thumbpad.core.crypto.toBase64Url
 import com.thumbpad.core.net.increasingTimestamps
+import com.thumbpad.core.protocol.DeviceName
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -64,7 +65,10 @@ class PhoneStore(context: Context) {
     val identity: KeyPair = prefs.getString(KEY_IDENTITY, null)?.let { runCatching { KeyPair(it.fromBase64Url()) }.getOrNull() }
         ?: KeyPair.generate().also { k -> prefs.edit { putString(KEY_IDENTITY, k.privateKey.toBase64Url()) } }
 
-    private val _pcs = MutableStateFlow(read(KEY_PCS) { json.decodeFromString<List<PairedPc>>(it) } ?: emptyList())
+    private val _pcs = MutableStateFlow(
+        (read(KEY_PCS) { json.decodeFromString<List<PairedPc>>(it) } ?: emptyList())
+            .map { it.copy(name = DeviceName.clean(it.name).ifBlank { "Computer" }) } // saved by older versions
+    )
     val pcs: StateFlow<List<PairedPc>> = _pcs.asStateFlow()
 
     private val _settings = MutableStateFlow(read(KEY_SETTINGS) { json.decodeFromString<PadSettings>(it) } ?: PadSettings())

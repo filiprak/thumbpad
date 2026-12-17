@@ -2,6 +2,7 @@ package com.thumbpad.core.pairing
 
 import com.thumbpad.core.crypto.fromBase64Url
 import com.thumbpad.core.crypto.toBase64Url
+import com.thumbpad.core.protocol.DeviceName
 import com.thumbpad.core.protocol.Protocol
 import java.net.URI
 import java.net.URLDecoder
@@ -59,7 +60,7 @@ data class PairingOffer(
                 IPV4.matchEntire(a)?.groupValues?.drop(1)?.all { it.toInt() in 0..255 } == true
             }
             if (key.size != 32 || secret.size != 32 || port !in 1..65535) return null
-            PairingOffer(key, secret, port, addresses, params["n"].orEmpty().take(64))
+            PairingOffer(key, secret, port, addresses, DeviceName.clean(params["n"].orEmpty()).take(64))
         }.getOrNull()
     }
 }

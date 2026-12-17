@@ -5,6 +5,7 @@ import com.thumbpad.core.crypto.fromBase64Url
 import com.thumbpad.core.crypto.keyId
 import com.thumbpad.core.crypto.toBase64Url
 import com.thumbpad.core.net.TrustStore
+import com.thumbpad.core.protocol.DeviceName
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
@@ -78,6 +79,7 @@ class DesktopStore(val dir: File = defaultDir()) : TrustStore {
 
     private fun loadPhones(): List<PairedPhone> =
         runCatching { json.decodeFromString<List<PairedPhone>>(phonesFile.readText()) }.getOrDefault(emptyList())
+            .map { it.copy(name = DeviceName.clean(it.name).ifBlank { "Phone" }) } // saved by older versions
 
     private fun loadOrCreateIdentity(): KeyPair {
         val file = File(dir, "identity.key")

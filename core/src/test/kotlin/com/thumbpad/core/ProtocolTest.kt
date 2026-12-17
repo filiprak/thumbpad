@@ -5,6 +5,8 @@ import com.thumbpad.core.crypto.KeyPair
 import com.thumbpad.core.net.RateLimiter
 import com.thumbpad.core.net.SourceRateLimiter
 import com.thumbpad.core.pairing.PairingOffer
+import com.thumbpad.core.protocol.DeviceName
+import com.thumbpad.core.protocol.HandshakePayload
 import com.thumbpad.core.protocol.KeyCode
 import com.thumbpad.core.protocol.Message
 import com.thumbpad.core.protocol.MouseButton
@@ -173,6 +175,14 @@ class ProtocolTest {
         assertEquals(10 - 3 - 1, granted)
         limiter.prune(60_000) // quiet sources are forgotten
         assertTrue(limiter.tryAcquire(from("10.0.0.66"), 60_000))
+    }
+
+    @Test
+    fun `device names lose control and bidi characters`() {
+        assertEquals("phone's boss", DeviceName.clean("\u202Ephone's boss\u202C"))
+        assertEquals("Office PC", DeviceName.clean("  Office\n\t\u0000PC\u2028 "))
+        assertEquals("Zażółć 👨\u200D👩\u200D👧 PC", DeviceName.clean("Zażółć 👨\u200D👩\u200D👧\u200B PC"))
+        assertEquals("\uFFFD", HandshakePayload.parseInit(HandshakePayload.init(1, "x").also { it[it.size - 1] = 0xFF.toByte() }).second)
     }
 
     @Test
