@@ -36,7 +36,8 @@ fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> U
             .fillMaxWidth()
             .clip(ThumbpadTheme.shapes.card)
             .background(ThumbpadTheme.colors.surface)
-            .border(ThumbpadTheme.sizes.border, ThumbpadTheme.colors.outline, ThumbpadTheme.shapes.card),
+            .border(ThumbpadTheme.sizes.border, ThumbpadTheme.colors.outline, ThumbpadTheme.shapes.card)
+            .padding(vertical = ThumbpadTheme.spacing.sm), // first and last rows clear of the border
         content = content,
     )
 }
