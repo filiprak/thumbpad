@@ -73,7 +73,8 @@ class ThumbpadServer(
     private val trust: TrustStore,
     private val sink: InputSink,
     private val preferredPort: Int = Protocol.DEFAULT_PORT,
-    private val clock: () -> Long = System::currentTimeMillis,
+    /** Milliseconds for timeouts: monotonic, so a wall-clock change can't stretch the pairing window. */
+    private val clock: () -> Long = ::monotonicMillis,
 ) {
     private class Peer(
         val session: TransportSession,
@@ -277,14 +278,18 @@ class ThumbpadServer(
     }
 }
 
+/** Milliseconds from a monotonic clock (arbitrary origin; only differences mean anything). */
+internal fun monotonicMillis(): Long = System.nanoTime() / 1_000_000
+
 /** Token bucket limiting handshake work (each costs a few X25519 operations). */
 internal class RateLimiter(private val perSecond: Int) {
     private var tokens = perSecond.toDouble()
-    private var last = 0L
+    private var last: Long? = null
 
     @Synchronized
     fun tryAcquire(now: Long): Boolean {
-        tokens = minOf(perSecond.toDouble(), tokens + (now - last) * perSecond / 1000.0)
+        val elapsed = (now - (last ?: now)).coerceAtLeast(0) // a clock going back adds nothing
+        tokens = minOf(perSecond.toDouble(), tokens + elapsed * perSecond / 1000.0)
         last = now
         if (tokens < 1) return false
         tokens -= 1

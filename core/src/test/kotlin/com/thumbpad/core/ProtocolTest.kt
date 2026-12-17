@@ -2,6 +2,7 @@ package com.thumbpad.core
 
 import com.thumbpad.core.crypto.IkHandshake
 import com.thumbpad.core.crypto.KeyPair
+import com.thumbpad.core.net.RateLimiter
 import com.thumbpad.core.pairing.PairingOffer
 import com.thumbpad.core.protocol.KeyCode
 import com.thumbpad.core.protocol.Message
@@ -146,6 +147,17 @@ class ProtocolTest {
         assertNull(r.asset(Updater.Assets.WINDOWS_MSI)?.sha256)
         assertNull(Updater.parseRelease("""{"name":"Nightly","assets":[]}"""))
         assertNull(Updater.parseRelease("Not Found"))
+    }
+
+    @Test
+    fun `handshake rate limiter refills over time and ignores a clock going back`() {
+        val limiter = RateLimiter(perSecond = 2)
+        assertTrue(limiter.tryAcquire(1_000))
+        assertTrue(limiter.tryAcquire(1_000))
+        assertFalse(limiter.tryAcquire(1_000))
+        assertTrue(limiter.tryAcquire(1_500)) // one token back after half a second
+        assertFalse(limiter.tryAcquire(-3_600_000)) // stepped back an hour: no refill, no debt
+        assertTrue(limiter.tryAcquire(-3_599_500))
     }
 
     @Test

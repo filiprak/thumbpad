@@ -23,7 +23,8 @@ the handshake.
 ## Pairing
 
 1. The PC user clicks **Pair a phone**. The PC creates a random 32-byte **pairing secret**, valid
-   for 2 minutes and for one successful pairing, and shows a QR code:
+   for 2 minutes and for one successful pairing, and shows a QR code (timeouts use a monotonic
+   clock, so changing the system time can't extend the window):
    `thumbpad://pair?v=1&k=<PC public key>&s=<secret>&p=<UDP port>&a=<IPv4 list>&n=<PC name>`.
 2. The phone scans it, so it learns the PC's public key out of band (it is then pinned) and the
    secret. The secret never crosses the network. The same code opened as a link (from the

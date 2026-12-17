@@ -58,7 +58,10 @@ class ThumbpadClient(
     candidates: List<InetSocketAddress>,
     private var pairingSecret: ByteArray? = null,
     private val onPaired: (pcName: String) -> Unit = {},
-    private val clock: () -> Long = System::currentTimeMillis,
+    /** Milliseconds for timeouts (monotonic). */
+    private val clock: () -> Long = ::monotonicMillis,
+    /** Wall-clock milliseconds for handshake timestamps, which the PC compares across sessions. */
+    private val wallClock: () -> Long = System::currentTimeMillis,
 ) {
     private class PendingHandshake(val index: Int, val noise: IkHandshake)
 
@@ -67,7 +70,7 @@ class ThumbpadClient(
     @Volatile private var endpoint: SocketAddress? = null
     @Volatile private var pending: PendingHandshake? = null
     @Volatile private var lastHeard = 0L
-    @Volatile private var lastSent = 0L
+    @Volatile private var lastSent = Long.MIN_VALUE / 2 // long ago: the monotonic clock's origin is arbitrary
     private var lastTimestamp = 0L
     private var pingId = 0
 
@@ -170,7 +173,7 @@ class ThumbpadClient(
         val psk = pairingSecret
         val type = if (psk != null) Wire.PAIR_INIT else Wire.HANDSHAKE_INIT
         val noise = IkHandshake.initiator(identity, pcPublicKey, Protocol.prologue(type, index), psk)
-        val ts = maxOf(clock(), lastTimestamp + 1).also { lastTimestamp = it }
+        val ts = maxOf(wallClock(), lastTimestamp + 1).also { lastTimestamp = it }
         val msg = noise.writeMessage1(HandshakePayload.init(ts, deviceName))
         pending = PendingHandshake(index, noise)
         val packet = Wire.handshake(type, index, msg)
