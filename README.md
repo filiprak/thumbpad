@@ -26,7 +26,7 @@ end-to-end encrypted, so nobody else on the same network can move your mouse.
   layout; other characters (such as ą or é) go through Ctrl+Shift+U Unicode entry, which GTK
   and IBus apps understand.
 - **Pairing:** the computer shows a QR code (valid 2 minutes, single use); scan it in the app,
-  or with the phone's camera app (it opens Thumbpad).
+  or with the phone's camera app (Thumbpad opens and asks you to confirm the computer's name and key).
 - **Discovery:** the computer announces itself over mDNS (`_thumbpad._udp`); the QR code also
   carries its addresses and the phone remembers the last one, so it connects where mDNS is blocked.
 - **Security:** only paired phones are accepted. Noise `IK` handshake (X25519, ChaCha20-Poly1305,

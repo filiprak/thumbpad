@@ -81,9 +81,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         replaceTop(Screen.Touchpad(keyId(offer.publicKey), offer))
     }
 
-    /** A pairing code opened as a link: pair from the home screen. */
+    private val _pendingLink = MutableStateFlow<PairingOffer?>(null)
+    /** A pairing link waiting for the user to confirm it (any app or web page can open one). */
+    val pendingLink: StateFlow<PairingOffer?> = _pendingLink.asStateFlow()
+
+    /** A pairing code opened as a link: ask first, since it may not come from the user's PC. */
     fun onPairingLink(offer: PairingOffer) {
+        _pendingLink.value = offer
+    }
+
+    /** The user confirmed [pendingLink]: pair from the home screen. */
+    fun confirmPairingLink() {
+        val offer = _pendingLink.value ?: return
+        _pendingLink.value = null
         _stack.value = listOf(Screen.Home, Screen.Touchpad(keyId(offer.publicKey), offer))
+    }
+
+    fun dismissPairingLink() {
+        _pendingLink.value = null
     }
 
     // --- Connection ----------------------------------------------------------------------------

@@ -31,9 +31,9 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * A pairing code opened as a link (the phone's own camera app scanned the QR code): same as
-     * scanning it in Thumbpad. Pairing still needs the one-time secret, so a link alone can't
-     * make a PC trust this phone.
+     * A pairing code opened as a link (the phone's own camera app scanned the QR code). Any web
+     * page or app can open such a link, with the key of a PC of its choosing, so the user confirms
+     * it first (PC name and key fingerprint) instead of it connecting right away.
      */
     private fun handleLink(intent: Intent?) {
         val data = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString ?: return

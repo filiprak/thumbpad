@@ -26,7 +26,9 @@ the handshake.
    for 2 minutes and for one successful pairing, and shows a QR code:
    `thumbpad://pair?v=1&k=<PC public key>&s=<secret>&p=<UDP port>&a=<IPv4 list>&n=<PC name>`.
 2. The phone scans it, so it learns the PC's public key out of band (it is then pinned) and the
-   secret. The secret never crosses the network.
+   secret. The secret never crosses the network. The same code opened as a link (from the
+   camera app) is only used after the user confirms the PC's name and key fingerprint: any web
+   page or app can open a `thumbpad://pair` link, with the key of a PC its author controls.
 3. The phone runs **`Noise_IKpsk1_25519_ChaChaPoly_SHA256`** with the secret as the PSK. Message 1
    carries the phone's static key encrypted to the PC; the PC accepts it only if it decrypts
    with the current secret, then stores the phone's public key as trusted and closes the
