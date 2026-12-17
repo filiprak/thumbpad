@@ -15,6 +15,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -69,6 +72,12 @@ fun SettingsScreen(vm: AppViewModel, updates: UpdateViewModel) {
                 )
                 RowDivider()
                 SliderRow(
+                    "Pointer acceleration", settings.acceleration, { v -> vm.updateSettings { it.copy(acceleration = v) } },
+                    0f..3f, if (settings.acceleration < 0.05f) "Off" else "%.1f×".format(settings.acceleration),
+                    description = "Faster finger moves carry the pointer further",
+                )
+                RowDivider()
+                SliderRow(
                     "Scroll speed", settings.scrollSpeed, { v -> vm.updateSettings { it.copy(scrollSpeed = v) } },
                     0.25f..3f, "%.1f×".format(settings.scrollSpeed),
                 )
@@ -77,12 +86,13 @@ fun SettingsScreen(vm: AppViewModel, updates: UpdateViewModel) {
                     description = "Content moves with your fingers, like on the phone")
                 RowDivider()
                 SwitchRow("Tap to click", settings.tapToClick, { v -> vm.updateSettings { it.copy(tapToClick = v) } },
-                    description = "One finger: left · two: right · three: middle")
+                    description = "One finger: left · two: right · three: middle. Three quick taps: click and type.")
                 RowDivider()
                 SwitchRow("Tap and drag", settings.tapAndDrag, { v -> vm.updateSettings { it.copy(tapAndDrag = v) } },
                     description = "Tap, then touch again and move to drag. Single taps click a moment later.")
                 RowDivider()
-                SwitchRow("Vibrate on click", settings.haptics, { v -> vm.updateSettings { it.copy(haptics = v) } })
+                SwitchRow("Scroll strip", settings.scrollStrip, { v -> vm.updateSettings { it.copy(scrollStrip = v) } },
+                    description = "Slide one finger along the pad's left edge to scroll")
             }
 
             SectionHeader("Updates")
@@ -90,11 +100,14 @@ fun SettingsScreen(vm: AppViewModel, updates: UpdateViewModel) {
 
             SectionHeader("About")
             Card {
+                // Hidden until asked for: it's only needed to compare with the computer's list
+                var showKey by remember { mutableStateOf(false) }
                 ListRow(
                     title = "This phone's key",
-                    subtitle = keyId(vm.store.identity.publicKey).chunked(4).joinToString(" "),
+                    subtitle = if (showKey) keyId(vm.store.identity.publicKey).chunked(4).joinToString(" ") else "Hidden · tap to show",
                     leading = ThumbpadIcons.Lock,
                     leadingTint = ThumbpadTheme.colors.accent,
+                    onClick = { showKey = !showKey },
                 )
                 RowDivider()
                 ListRow(

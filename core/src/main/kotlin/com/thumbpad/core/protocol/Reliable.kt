@@ -1,27 +1,39 @@
 package com.thumbpad.core.protocol
 
-/** Phone side: numbers button events and keeps them until the PC acknowledges them. */
+/** Phone side: numbers reliable events (buttons, keys, text, power) and keeps them until acked. */
 class ReliableSender {
-    private class Pending(val message: Message.Button, var lastSentAt: Long)
+    private class Pending(val message: Message.Reliable, var lastSentAt: Long)
 
     private var nextSeq = 0
     private val pending = ArrayDeque<Pending>()
 
+    /** Queues the message [make] builds with the next sequence number. */
     @Synchronized
-    fun enqueue(button: MouseButton, down: Boolean): Message.Button =
-        Message.Button(nextSeq++, button, down).also { pending += Pending(it, Long.MIN_VALUE) }
+    fun <M : Message.Reliable> enqueue(make: (seq: Int) -> M): M =
+        make(nextSeq++).also { pending += Pending(it, Long.MIN_VALUE) }
+
+    fun enqueue(button: MouseButton, down: Boolean): Message.Button = enqueue { Message.Button(it, button, down) }
 
     @Synchronized
     fun onAck(seq: Int) {
         while (pending.isNotEmpty() && pending.first().message.seq - seq <= 0) pending.removeFirst()
     }
 
-    /** All unacknowledged events (in order) if any is due for (re)sending; marks them sent. */
+    /**
+     * Unacknowledged events (in order) if any is due for (re)sending, marking them sent: the
+     * oldest ones that fit in [maxBytes] (always at least one). The PC applies them in order, so
+     * the rest can wait until these are acknowledged.
+     */
     @Synchronized
-    fun due(now: Long, resendMs: Long = Protocol.RESEND_MS): List<Message.Button> {
-        if (pending.none { now - it.lastSentAt >= resendMs || it.lastSentAt == Long.MIN_VALUE }) return emptyList()
-        pending.forEach { it.lastSentAt = now }
-        return pending.map { it.message }
+    fun due(now: Long, resendMs: Long = Protocol.RESEND_MS, maxBytes: Int = Protocol.MAX_RELIABLE_BYTES): List<Message.Reliable> {
+        var bytes = 0
+        val batch = pending.takeWhile { p ->
+            bytes += Message.encodedSize(p.message)
+            bytes <= maxBytes || p === pending.first()
+        }
+        if (batch.none { now - it.lastSentAt >= resendMs || it.lastSentAt == Long.MIN_VALUE }) return emptyList()
+        batch.forEach { it.lastSentAt = now }
+        return batch.map { it.message }
     }
 
     @Synchronized
@@ -35,7 +47,7 @@ class ReliableSender {
     }
 }
 
-/** PC side: applies each button event exactly once, in order. */
+/** PC side: applies each reliable event exactly once, in order. */
 class ReliableReceiver {
     private var nextExpected = 0
 

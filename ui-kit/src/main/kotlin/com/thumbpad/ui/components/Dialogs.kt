@@ -19,17 +19,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
 import com.thumbpad.ui.theme.ThumbpadTheme
 
 /**
  * Centered dialog card over a scrim, drawn in-window (fill the screen/window with it). Tapping
- * the scrim calls [onDismiss]. Buttons go in [buttons], right-aligned.
+ * the scrim calls [onDismiss]. Buttons go in [buttons], right-aligned; with [centered] the title,
+ * content and buttons are centered instead (dialogs built around a picture, like a QR code).
  */
 @Composable
 fun AppDialog(
     title: String,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    centered: Boolean = false,
     buttons: @Composable RowScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -49,12 +52,18 @@ fun AppDialog(
                 .clickable(remember { MutableInteractionSource() }, indication = null) {} // swallow
                 .padding(ThumbpadTheme.spacing.xl),
             verticalArrangement = Arrangement.spacedBy(ThumbpadTheme.spacing.md),
+            horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
         ) {
-            Text(title, style = ThumbpadTheme.type.title, color = ThumbpadTheme.colors.textPrimary)
+            Text(
+                title,
+                style = ThumbpadTheme.type.title,
+                color = ThumbpadTheme.colors.textPrimary,
+                textAlign = if (centered) TextAlign.Center else TextAlign.Start,
+            )
             content()
             Row(
                 Modifier.fillMaxWidth().padding(top = ThumbpadTheme.spacing.sm),
-                horizontalArrangement = Arrangement.spacedBy(ThumbpadTheme.spacing.sm, Alignment.End),
+                horizontalArrangement = Arrangement.spacedBy(ThumbpadTheme.spacing.sm, if (centered) Alignment.CenterHorizontally else Alignment.End),
                 content = buttons,
             )
         }

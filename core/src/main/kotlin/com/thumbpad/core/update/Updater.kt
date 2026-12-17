@@ -25,15 +25,23 @@ data class Release(val version: AppVersion, val assets: List<ReleaseAsset>) {
  * .github/workflows/build.yml). Its title carries the version, "Latest build (1.2.3)", and it holds
  * one asset per platform ([Assets]). Keep the title format and the asset names stable: installed
  * apps depend on them.
+ *
+ * The release is read from [Assets.MANIFEST], a copy of the API's release JSON (title and assets
+ * with digests) that CI uploads with the release: it is served by GitHub's download CDN, which
+ * has no rate limit, unlike the API (60 requests an hour per IP without a token, so a shared
+ * network easily runs out: HTTP 403). The API is only the fallback.
  */
 object Updater {
     const val REPO = "filiprak/thumbpad"
     private const val RELEASE_API = "https://api.github.com/repos/$REPO/releases/tags/latest"
+    private const val DOWNLOAD_BASE = "https://github.com/$REPO/releases/download/latest"
 
     object Assets {
         const val ANDROID = "thumbpad.apk"
         const val LINUX_DEB = "thumbpad-linux-amd64.deb"
         const val WINDOWS_MSI = "thumbpad-windows-x64.msi"
+        /** Release title and assets in the API's JSON format (see [parseRelease]). */
+        const val MANIFEST = "release.json"
     }
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -64,11 +72,22 @@ object Updater {
 
     /** The newest published release. Throws [IOException] when GitHub can't be reached. */
     suspend fun latest(userAgent: String): Release = withContext(Dispatchers.IO) {
-        val conn = open(RELEASE_API, userAgent).apply { setRequestProperty("Accept", "application/vnd.github+json") }
+        val manifest = runCatching { fetch("$DOWNLOAD_BASE/${Assets.MANIFEST}", userAgent) }
+        manifest.getOrNull()?.let(::parseRelease)?.let { return@withContext it }
+        // No manifest yet (older release) or the CDN failed: ask the API
+        val body = fetch(RELEASE_API, userAgent, "application/vnd.github+json")
+        parseRelease(body) ?: throw IOException("Unexpected release format")
+    }
+
+    private fun fetch(url: String, userAgent: String, accept: String? = null): String {
+        val conn = open(url, userAgent)
+        accept?.let { conn.setRequestProperty("Accept", it) }
         try {
-            if (conn.responseCode != 200) throw IOException("GitHub request failed (HTTP ${conn.responseCode})")
-            parseRelease(conn.inputStream.bufferedReader().readText())
-                ?: throw IOException("Unexpected release format")
+            when (val code = conn.responseCode) {
+                200 -> return conn.inputStream.bufferedReader().readText()
+                403, 429 -> throw IOException("GitHub is limiting update checks from this network. Try again in an hour.")
+                else -> throw IOException("GitHub request failed (HTTP $code)")
+            }
         } finally {
             conn.disconnect()
         }

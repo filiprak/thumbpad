@@ -3,8 +3,11 @@ package com.thumbpad.core
 import com.thumbpad.core.crypto.IkHandshake
 import com.thumbpad.core.crypto.KeyPair
 import com.thumbpad.core.pairing.PairingOffer
+import com.thumbpad.core.protocol.KeyCode
 import com.thumbpad.core.protocol.Message
 import com.thumbpad.core.protocol.MouseButton
+import com.thumbpad.core.protocol.PowerAction
+import com.thumbpad.core.protocol.Protocol
 import com.thumbpad.core.protocol.ReliableReceiver
 import com.thumbpad.core.protocol.ReliableSender
 import com.thumbpad.core.protocol.ReplayWindow
@@ -39,8 +42,39 @@ class ProtocolTest {
         val msgs = listOf(
             Message.Move(1.5f, -2f), Message.Scroll(0f, 0.25f), Message.Button(7, MouseButton.Right, true),
             Message.Ack(7), Message.Ping(3), Message.Pong(3), Message.Bye,
+            Message.Key(8, KeyCode.Backspace.code), Message.Text(9, "Zażółć 👍\n"), Message.Power(10, PowerAction.Sleep.code),
         )
-        assertEquals(msgs, Message.decode(Message.encode(msgs)))
+        val bytes = Message.encode(msgs)
+        assertEquals(msgs, Message.decode(bytes))
+        assertEquals(bytes.size, msgs.sumOf(Message::encodedSize))
+    }
+
+    @Test
+    fun `text is split within the size limit without breaking characters`() {
+        val text = "ab👍ż".repeat(20)
+        val pieces = Message.splitText(text)
+        assertEquals(text, pieces.joinToString(""))
+        assertTrue(pieces.size > 1)
+        assertTrue(pieces.all { it.toByteArray(Charsets.UTF_8).size <= Protocol.MAX_TEXT_BYTES })
+        assertTrue(pieces.none { it.first().isLowSurrogate() })
+        assertEquals(emptyList<String>(), Message.splitText(""))
+    }
+
+    @Test
+    fun `reliable batches fit in a packet and keep order`() {
+        val sender = ReliableSender()
+        val receiver = ReliableReceiver()
+        repeat(40) { i -> sender.enqueue { Message.Text(it, "x".repeat(Protocol.MAX_TEXT_BYTES)) }.also { assertEquals(i, it.seq) } }
+        val received = ArrayList<Message.Reliable>()
+        var now = 0L
+        while (sender.hasPending()) {
+            val batch = sender.due(now)
+            assertTrue(batch.sumOf(Message::encodedSize) <= Protocol.MAX_RELIABLE_BYTES)
+            received += batch.filter { receiver.accept(it.seq) }
+            receiver.ack()?.let(sender::onAck)
+            now += Protocol.RESEND_MS
+        }
+        assertEquals((0 until 40).toList(), received.map { it.seq })
     }
 
     @Test
@@ -84,7 +118,7 @@ class ProtocolTest {
         val offer = PairingOffer(KeyPair.generate().publicKey, ByteArray(32) { 9 }, 47474, listOf("192.168.1.20", "10.0.0.5"), "Filip's PC & co")
         assertEquals(offer, PairingOffer.parse(offer.toUri()))
         assertNull(PairingOffer.parse("https://example.com"))
-        assertNull(PairingOffer.parse(offer.toUri().replace("v=1", "v=2")))
+        assertNull(PairingOffer.parse(offer.toUri().replace("v=${Protocol.VERSION}", "v=999")))
         assertNull(PairingOffer.parse(offer.toUri().replace("p=47474", "p=0")))
         assertEquals(listOf("10.0.0.5"), PairingOffer.parse(offer.toUri().replace("192.168.1.20", "300.1.1.1"))?.addresses)
     }
@@ -108,6 +142,7 @@ class ProtocolTest {
         assertEquals("abcd", r.asset(Updater.Assets.ANDROID)?.sha256)
         assertNull(r.asset(Updater.Assets.WINDOWS_MSI)?.sha256)
         assertNull(Updater.parseRelease("""{"name":"Nightly","assets":[]}"""))
+        assertNull(Updater.parseRelease("Not Found"))
     }
 
     private fun sessions(): Pair<TransportSession, TransportSession> {

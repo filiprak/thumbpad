@@ -166,6 +166,7 @@ jobs:
   #   https://github.com/<owner>/<repo>/releases/download/latest/<asset>
   # Both apps' updaters (core Updater) read the version from the title "Latest build (1.2.3)"
   # and download thumbpad.apk / thumbpad-linux-amd64.deb / thumbpad-windows-x64.msi: keep them stable.
+  # They read both from release.json (same JSON as the API, not rate-limited), else the API.
   # Published only with the release keystore (a debug-signed APK can't update installed apps).
   publish:
     needs: [version, android, linux, windows]
@@ -203,12 +204,24 @@ jobs:
           - **Android:** thumbpad.apk
           - **Linux (Debian/Ubuntu):** thumbpad-linux-amd64.deb
           - **Windows:** thumbpad-windows-x64.msi"
+          TITLE="Latest build (${VERSION})"
+          # release.json: the same title and assets (with SHA-256) as the API returns; the apps
+          # read it from the download CDN, which isn't rate-limited like the API. Uploaded last,
+          # so it never names a version whose files aren't there yet.
+          for f in thumbpad.apk thumbpad-linux-amd64.deb thumbpad-windows-x64.msi; do
+            jq -n --arg name "$f" \
+              --arg url "https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/$f" \
+              --argjson size "$(stat -c %s "dist/$f")" \
+              --arg digest "sha256:$(sha256sum "dist/$f" | cut -d' ' -f1)" \
+              '{name: $name, browser_download_url: $url, size: $size, digest: $digest}'
+          done | jq -s --arg title "$TITLE" '{name: $title, assets: .}' > "$RUNNER_TEMP/release.json"
           if gh release view latest >/dev/null 2>&1; then
             gh release upload latest dist/* --clobber
-            gh release edit latest --title "Latest build (${VERSION})" --notes "$NOTES" --prerelease
+            gh release edit latest --title "$TITLE" --notes "$NOTES" --prerelease
           else
-            gh release create latest dist/* --title "Latest build (${VERSION})" --notes "$NOTES" --prerelease
+            gh release create latest dist/* --title "$TITLE" --notes "$NOTES" --prerelease
           fi
+          gh release upload latest "$RUNNER_TEMP/release.json" --clobber
       - name: Publish versioned release (v* tags)
         if: env.PUBLISH == 'true' && github.ref_type == 'tag'
         uses: softprops/action-gh-release@v3

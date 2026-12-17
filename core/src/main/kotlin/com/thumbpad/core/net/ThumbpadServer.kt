@@ -7,8 +7,10 @@ import com.thumbpad.core.crypto.keyId
 import com.thumbpad.core.crypto.randomBytes
 import com.thumbpad.core.crypto.secureRandom
 import com.thumbpad.core.protocol.HandshakePayload
+import com.thumbpad.core.protocol.KeyCode
 import com.thumbpad.core.protocol.Message
 import com.thumbpad.core.protocol.MouseButton
+import com.thumbpad.core.protocol.PowerAction
 import com.thumbpad.core.protocol.Protocol
 import com.thumbpad.core.protocol.ReliableReceiver
 import com.thumbpad.core.protocol.TransportSession
@@ -33,11 +35,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-/** Where the PC turns received events into OS mouse input. Called from the network thread. */
+/** Where the PC turns received events into OS input. Called from the network thread. */
 interface InputSink {
     fun move(dx: Float, dy: Float)
     fun scroll(dx: Float, dy: Float)
     fun button(button: MouseButton, down: Boolean)
+    /** Taps [key] (down, up). */
+    fun key(key: KeyCode)
+    /** Types [text] ("\n" is Enter). */
+    fun text(text: String)
+    /** Runs a power action the user confirmed on the phone. */
+    fun power(action: PowerAction)
 }
 
 /** The PC's list of paired phones, by static public key. */
@@ -206,16 +214,13 @@ class ThumbpadServer(
         peer.endpoint = from // roaming: answer where the phone is now
         peer.lastSeen = clock()
         val replies = ArrayList<Message>()
-        var buttonSeen = false
+        var reliableSeen = false
         for (m in Message.decode(payload)) when (m) {
             is Message.Move -> sink.move(m.dx, m.dy)
             is Message.Scroll -> sink.scroll(m.dx, m.dy)
-            is Message.Button -> {
-                buttonSeen = true
-                if (peer.receiver.accept(m.seq)) {
-                    synchronized(peer.pressed) { if (m.down) peer.pressed += m.button else peer.pressed -= m.button }
-                    sink.button(m.button, m.down)
-                }
+            is Message.Reliable -> {
+                reliableSeen = true
+                if (peer.receiver.accept(m.seq)) runCatching { apply(peer, m) }
             }
             is Message.Ping -> replies += Message.Pong(m.id)
             Message.Bye -> {
@@ -224,8 +229,20 @@ class ThumbpadServer(
             }
             is Message.Ack, is Message.Pong -> Unit
         }
-        if (buttonSeen) peer.receiver.ack()?.let { replies += Message.Ack(it) }
+        if (reliableSeen) peer.receiver.ack()?.let { replies += Message.Ack(it) }
         if (replies.isNotEmpty()) send(peer.session.seal(Message.encode(replies)), from)
+    }
+
+    private fun apply(peer: Peer, m: Message.Reliable) {
+        when (m) {
+            is Message.Button -> {
+                synchronized(peer.pressed) { if (m.down) peer.pressed += m.button else peer.pressed -= m.button }
+                sink.button(m.button, m.down)
+            }
+            is Message.Key -> KeyCode.of(m.code)?.let(sink::key)
+            is Message.Text -> sink.text(m.text)
+            is Message.Power -> PowerAction.of(m.code)?.let(sink::power)
+        }
     }
 
     private suspend fun expireLoop() {

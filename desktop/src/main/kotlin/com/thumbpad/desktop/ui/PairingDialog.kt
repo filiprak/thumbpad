@@ -1,7 +1,5 @@
 package com.thumbpad.desktop.ui
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -9,8 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import com.thumbpad.desktop.PairingUi
 import com.thumbpad.ui.components.AppDialog
 import com.thumbpad.ui.components.ButtonStyle
@@ -33,23 +30,27 @@ fun PairingDialog(pairing: PairingUi, pcName: String, onCancel: () -> Unit) {
     AppDialog(
         title = "Pair a phone",
         onDismiss = onCancel,
+        centered = true,
         buttons = { PillButton("Cancel", onCancel, style = ButtonStyle.Secondary) },
     ) {
         Text(
             "In the Thumbpad app on your phone, tap “Pair a computer” and scan this code.",
             style = ThumbpadTheme.type.bodySmall,
             color = ThumbpadTheme.colors.textSecondary,
+            textAlign = TextAlign.Center,
         )
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { QrCode(pairing.matrix) }
+        QrCode(pairing.matrix)
         Text(
             "New code in ${left / 60}:${"%02d".format(left % 60)} · works once",
             style = ThumbpadTheme.type.caption,
             color = if (left < 20) ThumbpadTheme.colors.warning else ThumbpadTheme.colors.textTertiary,
+            textAlign = TextAlign.Center,
         )
         Text(
             "$pcName · key ${pairing.fingerprint}",
             style = ThumbpadTheme.type.mono,
             color = ThumbpadTheme.colors.textTertiary,
+            textAlign = TextAlign.Center,
         )
     }
 }

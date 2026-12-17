@@ -3,7 +3,7 @@ package com.thumbpad.core.protocol
 /** Protocol constants shared by the phone and the PC. See docs/PROTOCOL.md. */
 object Protocol {
     /** Bumped on any incompatible wire change; part of the Noise prologue and the mDNS TXT record. */
-    const val VERSION = 1
+    const val VERSION = 2
 
     /** mDNS / DNS-SD service type the PC advertises. */
     const val SERVICE_TYPE = "_thumbpad._udp"
@@ -31,6 +31,12 @@ object Protocol {
     /** Unacknowledged reliable events are resent after this long. */
     const val RESEND_MS = 40L
 
+    /** Longest text in one [Message.Text], in UTF-8 bytes; longer text is split. */
+    const val MAX_TEXT_BYTES = 64
+
+    /** Most bytes of reliable messages in one packet (the rest waits for the next one). */
+    const val MAX_RELIABLE_BYTES = 900
+
     internal fun prologue(packetType: Byte, senderIndex: Int): ByteArray =
         "thumbpad/$VERSION".toByteArray(Charsets.US_ASCII) +
             byteArrayOf(packetType) + Wire.intBytes(senderIndex)
@@ -41,5 +47,25 @@ enum class MouseButton(val code: Int) {
 
     companion object {
         fun of(code: Int): MouseButton? = entries.firstOrNull { it.code == code }
+    }
+}
+
+/** Keys the phone can press on the PC (tapped: down then up). Unknown codes are ignored. */
+enum class KeyCode(val code: Int) {
+    Backspace(1), Enter(2), Tab(3), Escape(4), Delete(5),
+    Left(6), Right(7), Up(8), Down(9), Home(10), End(11), PageUp(12), PageDown(13),
+    VolumeUp(20), VolumeDown(21), Mute(22);
+
+    companion object {
+        fun of(code: Int): KeyCode? = entries.firstOrNull { it.code == code }
+    }
+}
+
+/** What the phone can ask the PC's power management to do (after the user confirmed it). */
+enum class PowerAction(val code: Int) {
+    Shutdown(1), Sleep(2);
+
+    companion object {
+        fun of(code: Int): PowerAction? = entries.firstOrNull { it.code == code }
     }
 }

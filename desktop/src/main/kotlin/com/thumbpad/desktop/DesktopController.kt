@@ -8,7 +8,9 @@ import com.thumbpad.core.crypto.keyId
 import com.thumbpad.core.net.ServerEvent
 import com.thumbpad.core.net.ThumbpadServer
 import com.thumbpad.core.pairing.PairingOffer
+import com.thumbpad.core.protocol.KeyCode
 import com.thumbpad.core.protocol.MouseButton
+import com.thumbpad.core.protocol.PowerAction
 import com.thumbpad.core.protocol.Protocol
 import com.thumbpad.core.net.InputSink
 import com.thumbpad.core.update.Release
@@ -18,6 +20,7 @@ import com.thumbpad.desktop.input.Unavailable
 import com.thumbpad.desktop.net.LocalNetwork
 import com.thumbpad.desktop.net.MdnsAdvertiser
 import com.thumbpad.desktop.store.DesktopStore
+import com.thumbpad.desktop.system.PowerControl
 import com.thumbpad.desktop.update.DesktopUpdater
 import com.thumbpad.ui.components.QrMatrix
 import kotlinx.coroutines.CoroutineScope
@@ -69,6 +72,9 @@ class DesktopController(private val store: DesktopStore = DesktopStore()) : Auto
         override fun move(dx: Float, dy: Float) = injector.move(dx, dy)
         override fun scroll(dx: Float, dy: Float) = injector.scroll(dx, dy)
         override fun button(button: MouseButton, down: Boolean) = injector.button(button, down)
+        override fun key(key: KeyCode) = injector.key(key)
+        override fun text(text: String) = injector.text(text)
+        override fun power(action: PowerAction) = runPower(action)
     }
 
     private val server = ThumbpadServer(store.identity, { pcName }, store, sink)
@@ -163,6 +169,18 @@ class DesktopController(private val store: DesktopStore = DesktopStore()) : Auto
     }
 
     private fun inputProblem(): String? = (injector as? Unavailable)?.reason
+
+    // --- Power (asked for by a phone, confirmed there) ---------------------------------------
+
+    private fun runPower(action: PowerAction) {
+        scope.launch(Dispatchers.IO) {
+            showNotice(if (action == PowerAction.Shutdown) "Shutting down…" else "Going to sleep…")
+            delay(500) // let the acknowledgement reach the phone first
+            if (!PowerControl.run(action)) {
+                showNotice(if (action == PowerAction.Shutdown) "Couldn't shut down" else "Couldn't go to sleep")
+            }
+        }
+    }
 
     // --- Updates -------------------------------------------------------------------------------
 

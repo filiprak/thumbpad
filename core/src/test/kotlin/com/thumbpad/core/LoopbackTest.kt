@@ -6,7 +6,9 @@ import com.thumbpad.core.net.InputSink
 import com.thumbpad.core.net.ThumbpadClient
 import com.thumbpad.core.net.ThumbpadServer
 import com.thumbpad.core.net.TrustStore
+import com.thumbpad.core.protocol.KeyCode
 import com.thumbpad.core.protocol.MouseButton
+import com.thumbpad.core.protocol.PowerAction
 import java.net.InetSocketAddress
 import java.util.Collections
 import kotlinx.coroutines.CoroutineScope
@@ -32,6 +34,9 @@ class LoopbackTest {
         override fun move(dx: Float, dy: Float) { events += "move" }
         override fun scroll(dx: Float, dy: Float) { events += "scroll" }
         override fun button(button: MouseButton, down: Boolean) { events += "$button ${if (down) "down" else "up"}" }
+        override fun key(key: KeyCode) { events += "key $key" }
+        override fun text(text: String) { events += "text $text" }
+        override fun power(action: PowerAction) { events += "power $action" }
     }
     private val trust = object : TrustStore {
         override fun isTrusted(publicKey: ByteArray) = publicKey.toList().toString() in trusted
@@ -62,6 +67,19 @@ class LoopbackTest {
         withTimeout(5_000) { while (events.count { it.startsWith("Left") } < 2) delay(20) }
         assertTrue("move" in events)
         assertEquals(listOf("Left down", "Left up"), events.filter { it.startsWith("Left") })
+
+        // Keys, text (split into pieces) and power actions arrive once, in order
+        val long = "ż".repeat(50)
+        pairing.text("Hi")
+        pairing.key(KeyCode.Enter)
+        pairing.text(long)
+        pairing.power(PowerAction.Sleep)
+        withTimeout(5_000) { while (events.none { it.startsWith("power") }) delay(20) }
+        val typed = events.filter { it.startsWith("text") || it.startsWith("key") || it.startsWith("power") }
+        assertEquals("text Hi", typed.first())
+        assertEquals("key Enter", typed[1])
+        assertEquals(long, typed.drop(2).dropLast(1).joinToString("") { it.removePrefix("text ") })
+        assertEquals("power Sleep", typed.last())
         pairing.close()
 
         // Paired: plain IK works now, and the secret was single-use

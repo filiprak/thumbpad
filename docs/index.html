@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Thumbpad: use your Android phone as a touchpad for your Linux or Windows PC</title>
-<meta name="description" content="Thumbpad turns your Android phone into a wireless touchpad for your Linux or Windows computer. Pair once with a QR code; end-to-end encrypted so nobody else on the network can move your mouse. Free and open source.">
+<meta name="description" content="Thumbpad turns your Android phone into a wireless touchpad and keyboard for your Linux or Windows computer. Pair once with a QR code; end-to-end encrypted so nobody else on the network can move your mouse. Free and open source.">
 <meta name="keywords" content="Thumbpad, phone as touchpad, remote mouse, Android touchpad, wireless mouse app, Linux remote mouse, Windows remote mouse, Wayland, open source">
 <meta name="author" content="Filip Rak">
 <meta name="theme-color" content="#0C0E12">
@@ -33,7 +33,7 @@
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "Thumbpad",
-  "description": "Use your Android phone as a wireless touchpad for a Linux or Windows computer. Paired with a QR code, end-to-end encrypted.",
+  "description": "Use your Android phone as a wireless touchpad and keyboard for a Linux or Windows computer, with volume and sleep controls. Paired with a QR code, end-to-end encrypted.",
   "applicationCategory": "UtilitiesApplication",
   "operatingSystem": "Android 10+, Linux (Debian/Ubuntu), Windows 10+",
   "url": "https://filiprak.github.io/thumbpad/",
@@ -74,12 +74,22 @@
     {
       "@type": "Question",
       "name": "Does it work on Wayland?",
-      "acceptedAnswer": { "@type": "Answer", "text": "Yes. On Linux, Thumbpad creates a virtual mouse through the kernel's uinput, which works on Wayland and X11 alike. The .deb package grants the logged-in user access to it." }
+      "acceptedAnswer": { "@type": "Answer", "text": "Yes. On Linux, Thumbpad creates a virtual mouse and keyboard through the kernel's uinput, which works on Wayland and X11 alike. The .deb package grants the logged-in user access to it." }
     },
     {
       "@type": "Question",
       "name": "How does the phone find my computer?",
       "acceptedAnswer": { "@type": "Answer", "text": "The computer announces itself on the local network (mDNS). The pairing QR code also contains its addresses, and the phone remembers where it last reached the computer, so it connects even on networks that block mDNS." }
+    },
+    {
+      "@type": "Question",
+      "name": "Can I type on my computer from the phone?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Yes. Tap the pad three times (this clicks where the pointer is, so a text field gets focus) or the keyboard button above it, and type with your phone's keyboard, including suggestions and swipe typing. On Linux, letters and symbols are typed as on a US-based keyboard layout, and other characters go through Ctrl+Shift+U Unicode entry, which GTK and IBus apps understand." }
+    },
+    {
+      "@type": "Question",
+      "name": "Can the phone turn the computer off?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Yes. The power button above the touchpad puts the computer to sleep or shuts it down, after you confirm on the phone. The buttons next to it change the volume or mute it." }
     },
     {
       "@type": "Question",
@@ -222,7 +232,7 @@
   }
   .steps li b { display: block; color: var(--text); font-size: 16px; margin-bottom: 4px; }
 
-  .gestures { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  .gestures { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
   .gestures div { background: var(--surface); border: 1px solid #1d222c; border-radius: var(--radius); padding: 20px; }
   .gestures b { display: block; margin-bottom: 4px; }
   .gestures span { color: var(--text-2); font-size: 15px; }
@@ -279,7 +289,7 @@
         <span class="eyebrow">Free &amp; open source · Android → Linux &amp; Windows</span>
         <h1>Your phone is the <span class="accent">touchpad</span>.</h1>
         <p class="lead">Thumbpad turns your Android phone into a wireless touchpad for your computer.
-          Point, tap, scroll and drag from the couch. Pair once with a QR code; after that it
+          Point, tap, scroll, drag and type from the couch. Pair once with a QR code; after that it
           connects by itself, end-to-end encrypted.</p>
         <div class="cta">
           <a class="btn btn-primary" href="#download">
@@ -308,9 +318,10 @@
       <div class="grid">
         <div class="card">
           <div class="ico"><svg viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d="M5,3h14a3,3 0 0 1 3,3v12a3,3 0 0 1 -3,3H5a3,3 0 0 1 -3,-3V6a3,3 0 0 1 3,-3z M4,6v8h16V6a1,1 0 0 0 -1,-1H5a1,1 0 0 0 -1,1z M4,16v2a1,1 0 0 0 1,1h6v-3z M13,16v3h6a1,1 0 0 0 1,-1v-2z"/></svg></div>
-          <h3>Laptop-style gestures</h3>
-          <p>Move with one finger, tap to click, two-finger tap to right-click, two-finger scroll,
-            tap-and-drag, plus Left and Right buttons you can hold.</p>
+          <h3>Laptop-style gestures, and a keyboard</h3>
+          <p>Move with one finger, tap to click, two-finger tap to right-click, scroll with two
+            fingers or along the left edge, tap-and-drag. Type with the phone's keyboard, change
+            the volume, or put the computer to sleep.</p>
         </div>
         <div class="card">
           <div class="ico"><svg viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d="M12,2a5,5 0 0 1 5,5v3h1a2,2 0 0 1 2,2v8a2,2 0 0 1 -2,2H6a2,2 0 0 1 -2,-2v-8a2,2 0 0 1 2,-2h1V7a5,5 0 0 1 5,-5z M12,4a3,3 0 0 0 -3,3v3h6V7a3,3 0 0 0 -3,-3z"/></svg></div>
@@ -328,12 +339,12 @@
           <div class="ico"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M13,2L3,14h7l-1,8 10,-12h-7z"/></svg></div>
           <h3>Low latency</h3>
           <p>Pointer moves stream over UDP, so a dropped Wi-Fi packet never freezes the cursor.
-            Clicks are acknowledged and resent, so they are never lost.</p>
+            Clicks and keystrokes are acknowledged and resent, so they are never lost.</p>
         </div>
         <div class="card">
           <div class="ico"><svg viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d="M4,4h16a2,2 0 0 1 2,2v10a2,2 0 0 1 -2,2h-6v2h3v2H7v-2h3v-2H4a2,2 0 0 1 -2,-2V6a2,2 0 0 1 2,-2z M4,6v10h16V6z"/></svg></div>
           <h3>Linux and Windows</h3>
-          <p>Works on Wayland and X11 through a virtual mouse device (uinput) and on Windows through
+          <p>Works on Wayland and X11 through a virtual input device (uinput) and on Windows through
             SendInput. Lives in the system tray.</p>
         </div>
         <div class="card">
@@ -349,12 +360,14 @@
   <section id="gestures">
     <div class="wrap">
       <h2>Gestures</h2>
-      <p class="sub">Tune speed, scrolling direction and tapping in the phone's Settings.</p>
+      <p class="sub">Tune speed, acceleration, scrolling direction and tapping in the phone's Settings.</p>
       <div class="gestures">
         <div><b>One finger</b><span>Move the pointer, with acceleration</span></div>
         <div><b>Tap</b><span>Left click · two fingers: right · three: middle</span></div>
         <div><b>Two fingers</b><span>Scroll vertically and horizontally</span></div>
         <div><b>Tap, touch, move</b><span>Drag with the left button held</span></div>
+        <div><b>Left edge</b><span>Scroll with one finger</span></div>
+        <div><b>Three taps</b><span>Click, then type with the phone's keyboard</span></div>
       </div>
     </div>
   </section>
@@ -365,7 +378,7 @@
       <p class="sub">Dark, quiet and focused: one accent color marks what's active.</p>
       <div class="shots">
         <figure><img src="screenshots/android-touchpad.jpg" alt="Android touchpad screen, connected" width="540" height="1200" loading="lazy"><figcaption><b>Touchpad</b>Phone</figcaption></figure>
-        <figure><img src="screenshots/android-settings.jpg" alt="Android settings: pointer speed, scrolling, tapping, updates" width="540" height="1200" loading="lazy"><figcaption><b>Settings</b>Phone</figcaption></figure>
+        <figure><img src="screenshots/android-settings.jpg" alt="Android settings: pointer speed and acceleration, scrolling, tapping, updates" width="540" height="1200" loading="lazy"><figcaption><b>Settings</b>Phone</figcaption></figure>
         <figure><img src="screenshots/desktop-main.jpg" alt="Desktop app listing paired phones" width="520" height="760" loading="lazy"><figcaption><b>Paired phones</b>Computer</figcaption></figure>
         <figure><img src="screenshots/desktop-pairing.jpg" alt="Desktop app showing the pairing QR code" width="520" height="760" loading="lazy"><figcaption><b>Pairing code</b>Computer</figcaption></figure>
       </div>
@@ -408,8 +421,10 @@
       <div class="faq">
         <details><summary>Is Thumbpad free?</summary><p>Yes. Thumbpad is free and open source under the GPL-3.0 license.</p></details>
         <details><summary>Can someone else on my Wi-Fi control my computer?</summary><p>No. The computer only accepts phones you paired by scanning its QR code. Every connection is mutually authenticated and encrypted (Noise IK with X25519, ChaCha20-Poly1305), and replayed or modified packets are rejected.</p></details>
-        <details><summary>Does it work on Wayland?</summary><p>Yes. On Linux, Thumbpad creates a virtual mouse through the kernel's uinput, which works on Wayland and X11 alike. The .deb package grants the logged-in user access to it.</p></details>
+        <details><summary>Does it work on Wayland?</summary><p>Yes. On Linux, Thumbpad creates a virtual mouse and keyboard through the kernel's uinput, which works on Wayland and X11 alike. The .deb package grants the logged-in user access to it.</p></details>
         <details><summary>How does the phone find my computer?</summary><p>The computer announces itself on the local network (mDNS). The pairing QR code also contains its addresses, and the phone remembers where it last reached the computer, so it connects even on networks that block mDNS.</p></details>
+        <details><summary>Can I type on my computer from the phone?</summary><p>Yes. Tap the pad three times (this clicks where the pointer is, so a text field gets focus) or the keyboard button above it, and type with your phone's keyboard, including suggestions and swipe typing. On Linux, letters and symbols are typed as on a US-based keyboard layout, and other characters go through Ctrl+Shift+U Unicode entry, which GTK and IBus apps understand.</p></details>
+        <details><summary>Can the phone turn the computer off?</summary><p>Yes. The power button above the touchpad puts the computer to sleep or shuts it down, after you confirm on the phone. The buttons next to it change the volume or mute it.</p></details>
         <details><summary>How do I update Thumbpad?</summary><p>Both apps update themselves from GitHub releases: on the phone in Settings, Updates; on the computer in the Updates section of the main window.</p></details>
       </div>
     </div>

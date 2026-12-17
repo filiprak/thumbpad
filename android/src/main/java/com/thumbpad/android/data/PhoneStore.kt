@@ -31,13 +31,24 @@ data class PairedPc(
 @Serializable
 data class PadSettings(
     val pointerSpeed: Float = 1.5f,
+    val acceleration: Float = 1f,
     val scrollSpeed: Float = 1f,
     val naturalScroll: Boolean = true,
     val tapToClick: Boolean = true,
     val tapAndDrag: Boolean = true,
-    val haptics: Boolean = true,
+    val scrollStrip: Boolean = true,
 ) {
-    fun toConfig() = PadConfig(pointerSpeed, scrollSpeed, naturalScroll, tapToClick, tapAndDrag)
+    /** [stripWidthDp]: the scroll strip's drawn width (a design token). */
+    fun toConfig(stripWidthDp: Float) = PadConfig(
+        pointerSpeed = pointerSpeed,
+        acceleration = acceleration,
+        scrollSpeed = scrollSpeed,
+        naturalScroll = naturalScroll,
+        tapToClick = tapToClick,
+        tapAndDrag = tapAndDrag,
+        scrollStrip = scrollStrip,
+        scrollStripWidth = stripWidthDp,
+    )
 }
 
 /**

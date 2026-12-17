@@ -1,7 +1,8 @@
 # Thumbpad protocol and security
 
-Goal: only phones the PC's owner paired can move the PC's mouse, even with an attacker on the
-same network who can sniff, inject, replay and spoof any packet (including mDNS).
+Goal: only phones the PC's owner paired can move the PC's mouse (or type, change the volume or
+put the PC to sleep), even with an attacker on the same network who can sniff, inject, replay
+and spoof any packet (including mDNS).
 
 Code: `core/src/main/kotlin/com/thumbpad/core/` (`crypto/`, `protocol/`, `net/`, `pairing/`).
 
@@ -57,16 +58,37 @@ DATA            0x04 | receiver index u32 | counter u64 | ChaCha20-Poly1305(payl
 DATA: nonce = counter, associated data = the 13-byte header. The receiver drops anything that
 fails authentication, isn't for a live session, or repeats a counter (64-packet sliding window).
 
-Payload = messages back to back: `Move(dx,dy)`, `Scroll(dx,dy)` (best effort), `Button(seq,
-button, down)` (resent every 40 ms until `Ack(seq)`, applied exactly once in order),
-`Ping`/`Pong` (1 s keepalive), `Bye`. The PC ends a session after 6 s of silence or on `Bye`,
-releasing any button that session holds. Removing a phone on the PC ends its session at once.
+Payload = messages back to back (protocol version 2):
+
+```
+Move    0x01 | dx f32 | dy f32              best effort, PC pixels
+Scroll  0x02 | dx f32 | dy f32              best effort, wheel notches
+Button  0x03 | seq u32 | button u8 | down u8   reliable
+Ack     0x04 | seq u32                      every reliable message up to seq arrived
+Ping    0x05 | id u32       Pong 0x06 | id u32       1 s keepalive
+Bye     0x07                                the phone leaves
+Key     0x08 | seq u32 | key u8             reliable: tap a key (editing keys, arrows, volume)
+Text    0x09 | seq u32 | len u8 | UTF-8     reliable: typed text, at most 64 bytes
+Power   0x0A | seq u32 | action u8          reliable: 1 = shut down, 2 = sleep
+```
+
+Reliable messages (`Button`, `Key`, `Text`, `Power`) share one sequence: resent every 40 ms
+until `Ack(seq)`, applied exactly once and in order; a packet carries at most 900 bytes of them
+(longer text is split). An unknown key or action code is acknowledged and skipped. The PC ends a
+session after 6 s of silence or on `Bye`, releasing any button that session holds. Removing a
+phone on the PC ends its session at once.
+
+`Power` is only sent after the user confirms it on the phone. It grants nothing a paired phone
+couldn't already do with the pointer: the PC runs it as the logged-in user (systemd-logind on
+Linux, `shutdown` / `SetSuspendState` on Windows).
 
 ## Updates
 
 Both apps download from the repository's GitHub "latest" release over HTTPS and check the
-asset's SHA-256 digest published by GitHub. Android additionally refuses an APK not signed with
-the installed app's key.
+asset's SHA-256 digest. They read the release (version and digests) from its `release.json`
+asset, which CI writes in the format of GitHub's API and which the download CDN serves without
+the API's rate limit, else from the API itself. Android additionally refuses an APK not signed
+with the installed app's key.
 
 ## Out of scope
 

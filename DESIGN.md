@@ -71,7 +71,7 @@ Raw palette values sit in `Palette` (internal to `:design`).
 `small 6 · card 12 · pad 20 · dialog 16 · pill · circle`
 
 ### Sizes (`ThumbpadTheme.sizes`)
-`touchTarget 48 · icon 24 (small 18, large 32) · emptyStateIcon 56 · statusDot 8 · buttonHeight 48 · rowMinHeight 64 · padButtonHeight 72 · qrCode 240 · scanFrame 240 · contentMaxWidth 560 · border/divider 1 · progressStroke 3`, motion `fast 120 · normal 220` ms.
+`touchTarget 48 · icon 24 (small 18, large 32) · emptyStateIcon 56 · statusDot 8 · buttonHeight 48 · rowMinHeight 64 · padButtonHeight 72 · qrCode 240 · scanFrame 240 · contentMaxWidth 560 · border/divider 1 · progressStroke 3 · sliderTrack 4 · sliderThumb 20 · scrollStrip 40`, motion `fast 120 · normal 220` ms.
 
 ## Components (`com.thumbpad.ui.components`)
 
@@ -88,13 +88,14 @@ Raw palette values sit in `Palette` (internal to `:design`).
 | `Banner` | Problem or heads-up with colored border, icon, message and action slot |
 | `Spinner` / `ProgressBar` | Indeterminate / determinate progress in accent |
 | `Notice` | Short confirmation pill ("Paired with Pixel 9") |
-| `SwitchRow` / `SliderRow` | Settings rows: toggle (whole row clickable) / labelled slider with value |
-| `AppDialog` / `ConfirmDialog` | In-window dialog over a scrim / destructive confirmation |
+| `SwitchRow` / `SliderRow` | Settings rows: toggle (whole row clickable) / labelled slider with value, optional description; round accent thumb on a pill track |
+| `AppDialog` / `ConfirmDialog` | In-window dialog over a scrim (`centered` for picture-led dialogs such as the QR code) / destructive confirmation |
 | `TopBar` | Back arrow, title, optional subtitle and actions |
 | `QrCode` | Renders a `QrMatrix` on a white card with quiet zone |
 
 Icons: stock Material "core" icons, plus `ThumbpadIcons` (`Computer`, `QrCode`, `Phone`,
-`Touchpad`, `Lock`, `Download`) built from `Glyphs` path data.
+`Touchpad`, `Lock`, `Download`, `Keyboard`, `VolumeUp`, `VolumeDown`, `VolumeMute`, `Power`)
+built from `Glyphs` path data.
 
 ## Principles
 

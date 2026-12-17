@@ -5,13 +5,14 @@ import com.sun.jna.Memory
 import com.sun.jna.Native
 import com.sun.jna.NativeLong
 import com.sun.jna.Pointer
+import com.thumbpad.core.protocol.KeyCode
 import com.thumbpad.core.protocol.MouseButton
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * A virtual mouse through the kernel's uinput (works on Wayland and X11 alike). Needs write
+ * A virtual mouse and keyboard through the kernel's uinput (works on Wayland and X11 alike). Needs write
  * access to /dev/uinput, granted to the logged-in user by the udev rule the .deb installs
  * (packaging/linux/60-thumbpad-uinput.rules) or by [UinputAccess.grant].
  */
@@ -41,7 +42,7 @@ class LinuxUinputInjector : InputInjector {
             set(UI_SET_EVBIT, EV_KEY)
             set(UI_SET_EVBIT, EV_REL)
             set(UI_SET_EVBIT, EV_SYN)
-            listOf(BTN_LEFT, BTN_RIGHT, BTN_MIDDLE).forEach { set(UI_SET_KEYBIT, it) }
+            (listOf(BTN_LEFT, BTN_RIGHT, BTN_MIDDLE) + LinuxKeymap.allCodes).forEach { set(UI_SET_KEYBIT, it) }
             listOf(REL_X, REL_Y, REL_WHEEL, REL_HWHEEL, REL_WHEEL_HI_RES, REL_HWHEEL_HI_RES).forEach { set(UI_SET_RELBIT, it) }
             // struct uinput_setup { struct input_id { u16 bustype, vendor, product, version }; char name[80]; u32 ff_effects_max; }
             val setup = Memory(92).apply { clear() }
@@ -49,7 +50,8 @@ class LinuxUinputInjector : InputInjector {
             setup.setShort(2, 0x7470) // "tp"
             setup.setShort(4, 0x0001)
             setup.setShort(6, 1)
-            setup.write(8, "Thumbpad virtual mouse".toByteArray(), 0, 22)
+            val name = "Thumbpad virtual input".toByteArray()
+            setup.write(8, name, 0, name.size)
             check(libc.ioctl(fd, NativeLong(UI_DEV_SETUP), setup) >= 0) { "UI_DEV_SETUP failed" }
             check(libc.ioctl(fd, NativeLong(UI_DEV_CREATE), NativeLong(0)) >= 0) { "UI_DEV_CREATE failed" }
         } catch (e: Exception) {
@@ -92,6 +94,21 @@ class LinuxUinputInjector : InputInjector {
         emit(listOf(Triple(EV_KEY, code, if (down) 1 else 0)))
     }
 
+    override fun key(key: KeyCode) = press(listOf(LinuxKeymap.code(key)))
+
+    override fun text(text: String) {
+        for (keys in LinuxKeymap.strokes(text)) {
+            press(keys)
+            Thread.sleep(STROKE_GAP_MS) // input methods (Ctrl+Shift+U) drop keys sent too fast
+        }
+    }
+
+    /** Presses [keys] in order (modifiers first) and releases them in reverse. */
+    private fun press(keys: List<Int>) {
+        emit(keys.map { Triple(EV_KEY, it, 1) })
+        emit(keys.reversed().map { Triple(EV_KEY, it, 0) })
+    }
+
     @Synchronized
     private fun emit(events: List<Triple<Int, Int, Int>>) {
         // struct input_event { struct timeval time (16 bytes on 64-bit); u16 type; u16 code; s32 value; }
@@ -111,6 +128,7 @@ class LinuxUinputInjector : InputInjector {
         const val O_WRONLY = 1
         const val O_NONBLOCK = 0x800
         const val EVENT_SIZE = 24
+        const val STROKE_GAP_MS = 2L
 
         // _IOW('U', n, int) = 0x40045500 | n ; _IO('U', n) = 0x5500 | n
         const val UI_SET_EVBIT = 0x40045564L

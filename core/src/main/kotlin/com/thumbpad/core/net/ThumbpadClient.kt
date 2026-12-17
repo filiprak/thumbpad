@@ -5,8 +5,10 @@ import com.thumbpad.core.crypto.IkHandshake
 import com.thumbpad.core.crypto.KeyPair
 import com.thumbpad.core.crypto.secureRandom
 import com.thumbpad.core.protocol.HandshakePayload
+import com.thumbpad.core.protocol.KeyCode
 import com.thumbpad.core.protocol.Message
 import com.thumbpad.core.protocol.MouseButton
+import com.thumbpad.core.protocol.PowerAction
 import com.thumbpad.core.protocol.Protocol
 import com.thumbpad.core.protocol.ReliableSender
 import com.thumbpad.core.protocol.TransportSession
@@ -108,6 +110,22 @@ class ThumbpadClient(
     fun click(button: MouseButton) {
         button(button, true)
         button(button, false)
+    }
+
+    /** Taps [key] on the PC (dropped while disconnected, like buttons). */
+    fun key(key: KeyCode) = sendReliable { Message.Key(it, key.code) }
+
+    /** Types [text] on the PC, split into protocol-sized pieces. */
+    fun text(text: String) {
+        for (piece in Message.splitText(text)) sendReliable { Message.Text(it, piece) }
+    }
+
+    /** Asks the PC to shut down or sleep; the user must have confirmed it. */
+    fun power(action: PowerAction) = sendReliable { Message.Power(it, action.code) }
+
+    private fun sendReliable(make: (Int) -> Message.Reliable) {
+        if (session == null) return
+        outbox.trySend(reliable.enqueue(make))
     }
 
     /** Tells the PC we are leaving (it releases any held button) and stops. */
@@ -217,7 +235,7 @@ class ThumbpadClient(
             val s = session
             if (s == null) {
                 // Not connected: moves are stale by the time we are; drop them
-                if (first != null) while (outbox.tryReceive().isSuccess) Unit
+                if (first != null) while (outbox.tryReceive().isSuccess) continue
                 continue
             }
             var dx = 0f
@@ -228,7 +246,7 @@ class ThumbpadClient(
                 when (m) {
                     is Message.Move -> { dx += m.dx; dy += m.dy }
                     is Message.Scroll -> { sx += m.dx; sy += m.dy }
-                    else -> Unit // buttons are sent from the reliable queue
+                    else -> Unit // reliable events are sent from the reliable queue
                 }
             }
             first?.let(::take)

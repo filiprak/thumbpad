@@ -1,9 +1,18 @@
 package com.thumbpad.desktop.input
 
-import com.thumbpad.core.net.InputSink
+import com.thumbpad.core.protocol.KeyCode
+import com.thumbpad.core.protocol.MouseButton
 
-/** Moves the real mouse. One implementation per OS ([forThisOs]). */
-interface InputInjector : InputSink, AutoCloseable {
+/** Drives the real mouse and keyboard. One implementation per OS ([forThisOs]). */
+interface InputInjector : AutoCloseable {
+    fun move(dx: Float, dy: Float)
+    fun scroll(dx: Float, dy: Float)
+    fun button(button: MouseButton, down: Boolean)
+    /** Taps [key]. */
+    fun key(key: KeyCode)
+    /** Types [text]; "\n" is Enter. */
+    fun text(text: String)
+
     override fun close() {}
 
     companion object {
@@ -30,7 +39,9 @@ interface InputInjector : InputSink, AutoCloseable {
 class Unavailable(val reason: String) : InputInjector {
     override fun move(dx: Float, dy: Float) {}
     override fun scroll(dx: Float, dy: Float) {}
-    override fun button(button: com.thumbpad.core.protocol.MouseButton, down: Boolean) {}
+    override fun button(button: MouseButton, down: Boolean) {}
+    override fun key(key: KeyCode) {}
+    override fun text(text: String) {}
 }
 
 /**

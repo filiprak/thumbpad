@@ -7,7 +7,9 @@ import com.thumbpad.core.net.ServerEvent
 import com.thumbpad.core.net.ThumbpadServer
 import com.thumbpad.core.net.TrustStore
 import com.thumbpad.core.pairing.PairingOffer
+import com.thumbpad.core.protocol.KeyCode
 import com.thumbpad.core.protocol.MouseButton
+import com.thumbpad.core.protocol.PowerAction
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
@@ -26,6 +28,9 @@ fun main(args: Array<String>) = runBlocking {
         override fun move(dx: Float, dy: Float) { if (moves++ % 10 == 0) println("move #$moves ($dx, $dy)") }
         override fun scroll(dx: Float, dy: Float) = println("scroll ($dx, $dy)")
         override fun button(button: MouseButton, down: Boolean) = println("button $button ${if (down) "down" else "up"}")
+        override fun key(key: KeyCode) = println("key $key")
+        override fun text(text: String) = println("text \"$text\"")
+        override fun power(action: PowerAction) = println("power $action")
     }
     val trust = object : TrustStore {
         override fun isTrusted(publicKey: ByteArray) = keyId(publicKey) in trusted

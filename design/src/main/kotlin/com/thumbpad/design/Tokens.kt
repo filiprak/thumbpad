@@ -106,6 +106,10 @@ data class Sizes(
     val scanFrame: Float = 240f,
     val progressStroke: Float = 3f,
     val sliderTrack: Float = 4f,
+    /** Round slider handle. */
+    val sliderThumb: Float = 20f,
+    /** Width of the scroll strip along the touchpad's left edge. */
+    val scrollStrip: Float = 40f,
     /** Max content width on wide screens (desktop window, tablets). */
     val contentMaxWidth: Float = 560f,
 )

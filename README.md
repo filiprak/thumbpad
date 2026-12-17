@@ -6,7 +6,8 @@
 
 Use your **Android phone as a wireless touchpad** for your **Linux or Windows** computer. Pair
 once by scanning a QR code; after that the phone finds the computer on the network by itself.
-Everything is end-to-end encrypted, so nobody else on the same network can move your mouse.
+Type on it with the phone's keyboard, change its volume or put it to sleep. Everything is
+end-to-end encrypted, so nobody else on the same network can move your mouse.
 
 <p align="center">
   <img src="docs/screenshots/android-touchpad.jpg" width="200" alt="Android touchpad, connected">
@@ -15,10 +16,15 @@ Everything is end-to-end encrypted, so nobody else on the same network can move 
   <img src="docs/screenshots/desktop-pairing.jpg" width="260" alt="Desktop app showing the pairing QR code">
 </p>
 
-- **Gestures:** one finger moves the pointer (with acceleration), tap = left click, two-finger
-  tap = right click, three-finger tap = middle click, two-finger scroll (both axes, natural or
-  classic), tap-and-drag, plus Left / Right buttons that can be held. Speeds and tapping are
-  adjustable in Settings.
+- **Gestures:** one finger moves the pointer (with adjustable acceleration), tap = left click,
+  two-finger tap = right click, three-finger tap = middle click, two-finger scroll (both axes,
+  natural or classic), one-finger scroll along the pad's left edge, tap-and-drag, three quick
+  taps = click and open the keyboard, plus Left / Right buttons that can be held. Speeds, acceleration and tapping are adjustable in Settings.
+- **Keyboard and controls:** type on the computer with the phone's keyboard (including
+  suggestions and swipe typing), change its volume or mute it, and put it to sleep or shut it
+  down (the phone asks first). On Linux, letters and symbols are typed as on a US-based keyboard
+  layout; other characters (such as ą or é) go through Ctrl+Shift+U Unicode entry, which GTK
+  and IBus apps understand.
 - **Pairing:** the computer shows a QR code (valid 2 minutes, single use); scan it in the app,
   or with the phone's camera app (it opens Thumbpad).
 - **Discovery:** the computer announces itself over mDNS (`_thumbpad._udp`); the QR code also
@@ -27,10 +33,10 @@ Everything is end-to-end encrypted, so nobody else on the same network can move 
   SHA-256), the pairing secret used as a Noise PSK, replay protection, keys pinned on both sides.
   See [PROTOCOL.md](PROTOCOL.md).
 - **Low latency:** UDP; pointer motion is best-effort (a lost packet never stalls the cursor),
-  clicks are acknowledged and resent. A phone that disappears never leaves a button held down.
-- **Linux:** a virtual mouse through the kernel's uinput, so it works on **Wayland** and X11.
+  clicks and keystrokes are acknowledged and resent. A phone that disappears never leaves a button held down.
+- **Linux:** a virtual mouse and keyboard through the kernel's uinput, so it works on **Wayland** and X11.
   The `.deb` installs a udev rule giving the logged-in user access to `/dev/uinput`.
-- **Windows:** `SendInput`. Per-user install, no admin rights.
+- **Windows:** `SendInput` (pointer, keys and Unicode text). Per-user install, no admin rights.
 - **Updates:** both apps update themselves from the GitHub "latest" release
   (phone: **Settings → Updates**; computer: **Updates** in the main window), verifying the
   download's SHA-256.

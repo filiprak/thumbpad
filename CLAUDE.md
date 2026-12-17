@@ -45,10 +45,11 @@ after touching dependencies (R8 rules). Keep the build **warning-free** (no depr
   the assets of the rolling **"latest"** pre-release titled `Latest build (<version>)`; a `v*`
   tag (must be `v` + `VERSION`) makes a permanent release.
 - Both updaters (`core/update/Updater`, used by `android/update/AndroidUpdater` and
-  `desktop/update/DesktopUpdater`) read that release through the GitHub API: version from the
+  `desktop/update/DesktopUpdater`) read that release (see `release.json` below): version from the
   title, assets by name. **Keep the title format and the three asset names stable**; public URLs
   `https://github.com/filiprak/thumbpad/releases/download/latest/<asset>` are linked from the
-  README and website.
+  README and website. CI also uploads `release.json` (title + assets with SHA-256, in the API's
+  format): the updaters read it first, since the API allows only 60 requests/hour per IP.
 - Nothing is published without the keystore secret (a debug-signed APK can't update a
   release-signed install). Repo secrets: `THUMBPAD_KEYSTORE_BASE64`,
   `THUMBPAD_KEYSTORE_PASSWORD`, `THUMBPAD_KEY_ALIAS`, `THUMBPAD_KEY_PASSWORD`.
@@ -58,8 +59,10 @@ after touching dependencies (R8 rules). Keep the build **warning-free** (no depr
 
 ## Scope (do not expand without the user asking)
 
-- Pointer only: move, click (left/right/middle), scroll (both axes), drag. No keyboard, media
-  keys, file transfer, clipboard or screen mirroring.
+- Pointer: move, click (left/right/middle), scroll (both axes; one finger along the left edge),
+  drag. Keyboard: text from the phone's keyboard plus editing and arrow keys. Controls: volume
+  up/down/mute, sleep and shut down (confirmed on the phone). No other media keys, file
+  transfer, clipboard or screen mirroring.
 - Phone: Android 10+ (minSdk 29), target/compile SDK 37. PC: Linux (Debian/Ubuntu .deb,
   X11 and Wayland via uinput) and Windows 10+ (x64). No macOS build.
 - Discovery: mDNS (`_thumbpad._udp`) + addresses from the QR code + last known address.
@@ -74,18 +77,22 @@ design/   Tokens (colors, spacing, radii, sizes, type, motion), Glyphs: pure Kot
 ui-kit/   shared Compose source (not a module): theme/ (ThumbpadTheme, ThumbpadIcons), components/
 core/     crypto/   X25519 KeyPair, Noise IK / IKpsk1 (IkHandshake), helpers
           protocol/ Protocol constants, Wire (outer packets), Message (payloads), ReplayWindow,
-                    TransportSession (seal/open DATA), ReliableSender/Receiver (button events)
+                    TransportSession (seal/open DATA), ReliableSender/Receiver (buttons, keys, text, power)
           pairing/  PairingOffer (QR URI)
           net/      ThumbpadServer (PC side, InputSink + TrustStore), ThumbpadClient (phone side)
-          update/   AppVersion (semver → versionCode), Updater (GitHub release, download + SHA-256)
-android/  touchpad/ GestureDetector (pure, tested)  discovery/ NsdDiscovery (NsdManager)
+          update/   AppVersion (semver → versionCode), Updater (release.json or GitHub API,
+                    download + SHA-256)
+android/  touchpad/ GestureDetector, KeyboardRelay (pure, tested), KeyCaptureView (IME → PC)
+          discovery/ NsdDiscovery (NsdManager)
           data/ PhoneStore (identity, paired PCs, settings in SharedPreferences)
           update/ AndroidUpdater   ui/state/ AppViewModel (navigation stack, session), UpdateViewModel
           ui/screens/ Home, Scan (CameraX + ZXing), Touchpad, Settings, AppRoot
-desktop/  input/ InputInjector: LinuxUinputInjector (JNA ioctl), WindowsInjector (SendInput),
-                 AwtRobotInjector (fallback), UinputAccess (pkexec udev rule)
+desktop/  input/ InputInjector: LinuxUinputInjector (JNA ioctl, LinuxKeymap), WindowsInjector
+                 (SendInput), AwtRobotInjector (fallback), UinputAccess (pkexec udev rule)
+          system/ PowerControl (sleep / shut down)
           net/ MdnsAdvertiser (JmDNS), LocalNetwork   store/ DesktopStore (identity, phones.json)
-          update/ DesktopUpdater   DesktopController (state + actions)   ui/ MainScreen, PairingDialog
+          update/ DesktopUpdater   DesktopController (state + actions)
+          ui/ MainScreen, PairingDialog, TrayMenu (native-look tray menu)
           Main.kt (window, tray, single instance)
 packaging/linux/  udev rule + patch-deb.sh
 docs/     GitHub Pages site
@@ -93,7 +100,8 @@ docs/     GitHub Pages site
 
 Flow: phone scans QR → `ThumbpadClient` (with pairing secret) → `PAIR_INIT` → `ThumbpadServer`
 trusts the phone key → session. Touches → `GestureDetector` → client → coalesced UDP packets →
-server → `InputSink` (OS injector). See `PROTOCOL.md`.
+server → `InputSink` (OS injector). Typing: phone keyboard → `KeyCaptureView` → `KeyboardRelay`
+→ client (reliable `Key`/`Text`) → injector. See `PROTOCOL.md`.
 
 ## Security rules
 
