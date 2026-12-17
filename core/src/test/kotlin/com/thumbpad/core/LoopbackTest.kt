@@ -20,6 +20,7 @@ import java.net.DatagramSocket
 import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
 import java.util.Collections
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,7 +38,7 @@ import org.junit.Test
 /** Phone and PC talking over real UDP sockets on localhost. */
 class LoopbackTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val events = Collections.synchronizedList(mutableListOf<String>())
+    private val events = CopyOnWriteArrayList<String>() // read while the server thread appends
     private val trusted = Collections.synchronizedSet(mutableSetOf<String>())
 
     private val sink = object : InputSink {
