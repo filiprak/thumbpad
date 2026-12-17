@@ -1,0 +1,123 @@
+package com.thumbpad.core
+
+import com.thumbpad.core.crypto.IkHandshake
+import com.thumbpad.core.crypto.KeyPair
+import com.thumbpad.core.pairing.PairingOffer
+import com.thumbpad.core.protocol.Message
+import com.thumbpad.core.protocol.MouseButton
+import com.thumbpad.core.protocol.ReliableReceiver
+import com.thumbpad.core.protocol.ReliableSender
+import com.thumbpad.core.protocol.ReplayWindow
+import com.thumbpad.core.protocol.TransportSession
+import com.thumbpad.core.update.AppVersion
+import com.thumbpad.core.update.Updater
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ProtocolTest {
+    @Test
+    fun `replay window accepts each counter once and tolerates reordering`() {
+        val w = ReplayWindow()
+        fun take(n: Long) = w.isFresh(n).also { if (it) w.mark(n) }
+        assertTrue(take(0))
+        assertFalse(take(0))
+        assertTrue(take(5))
+        assertTrue(take(3))
+        assertFalse(take(3))
+        assertTrue(take(100))
+        assertFalse(take(5)) // fell out of the window
+        assertTrue(take(99))
+        assertFalse(take(-1))
+    }
+
+    @Test
+    fun `messages round trip`() {
+        val msgs = listOf(
+            Message.Move(1.5f, -2f), Message.Scroll(0f, 0.25f), Message.Button(7, MouseButton.Right, true),
+            Message.Ack(7), Message.Ping(3), Message.Pong(3), Message.Bye,
+        )
+        assertEquals(msgs, Message.decode(Message.encode(msgs)))
+    }
+
+    @Test
+    fun `decode drops non-finite values and stops at garbage`() {
+        val bytes = Message.encode(listOf(Message.Move(Float.NaN, Float.POSITIVE_INFINITY))) + byteArrayOf(99, 1, 2)
+        assertEquals(listOf(Message.Move(0f, 0f)), Message.decode(bytes))
+    }
+
+    @Test
+    fun `transport session rejects tampering, replays and other sessions`() {
+        val (phone, pc) = sessions()
+        val packet = phone.seal(byteArrayOf(1, 2, 3))
+        assertEquals(listOf<Byte>(1, 2, 3), pc.open(packet)?.toList())
+        assertNull("replay", pc.open(packet))
+        val tampered = phone.seal(byteArrayOf(4)).also { it[it.size - 1] = (it[it.size - 1] + 1).toByte() }
+        assertNull("tampered", pc.open(tampered))
+        val (otherPhone, _) = sessions()
+        assertNull("other session", pc.open(otherPhone.seal(byteArrayOf(5))))
+        assertNotNull(phone.open(pc.seal(byteArrayOf(6))))
+    }
+
+    @Test
+    fun `reliable buttons are resent until acked and applied once in order`() {
+        val sender = ReliableSender()
+        val receiver = ReliableReceiver()
+        sender.enqueue(MouseButton.Left, true)
+        sender.enqueue(MouseButton.Left, false)
+        val first = sender.due(now = 0)
+        assertEquals(2, first.size)
+        assertTrue(sender.due(now = 10).isEmpty()) // not due yet
+        val applied = first.filter { receiver.accept(it.seq) }
+        assertEquals(2, applied.size)
+        assertEquals(2, sender.due(now = 100).size) // ack lost: resent
+        assertTrue(sender.due(now = 200).none { receiver.accept(it.seq) }) // duplicates ignored
+        sender.onAck(receiver.ack()!!)
+        assertFalse(sender.hasPending())
+    }
+
+    @Test
+    fun `pairing offer round trips and rejects junk`() {
+        val offer = PairingOffer(KeyPair.generate().publicKey, ByteArray(32) { 9 }, 47474, listOf("192.168.1.20", "10.0.0.5"), "Filip's PC & co")
+        assertEquals(offer, PairingOffer.parse(offer.toUri()))
+        assertNull(PairingOffer.parse("https://example.com"))
+        assertNull(PairingOffer.parse(offer.toUri().replace("v=1", "v=2")))
+        assertNull(PairingOffer.parse(offer.toUri().replace("p=47474", "p=0")))
+        assertEquals(listOf("10.0.0.5"), PairingOffer.parse(offer.toUri().replace("192.168.1.20", "300.1.1.1"))?.addresses)
+    }
+
+    @Test
+    fun `version parsing and codes`() {
+        assertEquals(1_002_003, AppVersion.parse("1.2.3")?.code)
+        assertEquals(AppVersion(0, 10, 0), AppVersion.parse("v0.10.0"))
+        assertNull(AppVersion.parse("1.2"))
+        assertNull(AppVersion.parse("1.2.3-beta"))
+        assertTrue(AppVersion.parse("0.10.0")!! > AppVersion.parse("0.9.9")!!)
+    }
+
+    @Test
+    fun `release parsing reads version from title and asset digests`() {
+        val json = """{"name":"Latest build (1.4.2)","assets":[
+            {"name":"thumbpad.apk","browser_download_url":"https://x/a.apk","size":10,"digest":"sha256:abcd"},
+            {"name":"thumbpad-windows-x64.msi","browser_download_url":"https://x/b.msi","size":20}]}"""
+        val r = Updater.parseRelease(json)!!
+        assertEquals(AppVersion(1, 4, 2), r.version)
+        assertEquals("abcd", r.asset(Updater.Assets.ANDROID)?.sha256)
+        assertNull(r.asset(Updater.Assets.WINDOWS_MSI)?.sha256)
+        assertNull(Updater.parseRelease("""{"name":"Nightly","assets":[]}"""))
+    }
+
+    private fun sessions(): Pair<TransportSession, TransportSession> {
+        val pc = KeyPair.generate()
+        val phone = KeyPair.generate()
+        val i = IkHandshake.initiator(phone, pc.publicKey, byteArrayOf())
+        val r = IkHandshake.responder(pc, byteArrayOf())
+        r.readMessage1(i.writeMessage1(byteArrayOf()))
+        val (m2, rk) = r.writeMessage2(byteArrayOf())
+        val (_, ik) = i.readMessage2(m2)
+        return TransportSession(1, 2, ik) to TransportSession(2, 1, rk)
+    }
+}

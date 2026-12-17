@@ -1,0 +1,276 @@
+package com.thumbpad.core.net
+
+import com.thumbpad.core.crypto.CryptoException
+import com.thumbpad.core.crypto.IkHandshake
+import com.thumbpad.core.crypto.KeyPair
+import com.thumbpad.core.crypto.keyId
+import com.thumbpad.core.crypto.randomBytes
+import com.thumbpad.core.crypto.secureRandom
+import com.thumbpad.core.protocol.HandshakePayload
+import com.thumbpad.core.protocol.Message
+import com.thumbpad.core.protocol.MouseButton
+import com.thumbpad.core.protocol.Protocol
+import com.thumbpad.core.protocol.ReliableReceiver
+import com.thumbpad.core.protocol.TransportSession
+import com.thumbpad.core.protocol.Wire
+import java.net.BindException
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetSocketAddress
+import java.net.SocketAddress
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/** Where the PC turns received events into OS mouse input. Called from the network thread. */
+interface InputSink {
+    fun move(dx: Float, dy: Float)
+    fun scroll(dx: Float, dy: Float)
+    fun button(button: MouseButton, down: Boolean)
+}
+
+/** The PC's list of paired phones, by static public key. */
+interface TrustStore {
+    fun isTrusted(publicKey: ByteArray): Boolean
+    /** A phone completed pairing; remember it (persisting it). */
+    fun add(publicKey: ByteArray, name: String)
+}
+
+sealed interface ServerEvent {
+    data class Paired(val keyId: String, val name: String) : ServerEvent
+}
+
+/**
+ * The PC side: a UDP server that only accepts phones in its [TrustStore] (plain Noise IK) or one
+ * holding the current pairing secret (IKpsk1), then applies their events to an [InputSink].
+ *
+ * Handshake replays are refused by a per-phone timestamp; transport replays by [TransportSession].
+ * Buttons a phone holds are released when its session ends, so a vanished phone never leaves a
+ * button stuck down.
+ */
+class ThumbpadServer(
+    private val identity: KeyPair,
+    private val name: () -> String,
+    private val trust: TrustStore,
+    private val sink: InputSink,
+    private val preferredPort: Int = Protocol.DEFAULT_PORT,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    private class Peer(
+        val session: TransportSession,
+        val publicKey: ByteArray,
+        @Volatile var endpoint: SocketAddress,
+        @Volatile var lastSeen: Long,
+    ) {
+        val keyId = keyId(publicKey)
+        val receiver = ReliableReceiver()
+        val pressed = HashSet<MouseButton>()
+    }
+
+    private class Pairing(val secret: ByteArray, val expiresAt: Long)
+
+    private val sessions = ConcurrentHashMap<Int, Peer>()
+    private val lastTimestamp = ConcurrentHashMap<String, Long>()
+    @Volatile private var pairing: Pairing? = null
+    private var socket: DatagramSocket? = null
+    private val limiter = RateLimiter(perSecond = 30)
+
+    private val _connected = MutableStateFlow<Set<String>>(emptySet())
+    /** keyIds of phones with a live session. */
+    val connected: StateFlow<Set<String>> = _connected.asStateFlow()
+
+    private val _events = MutableSharedFlow<ServerEvent>(extraBufferCapacity = 8)
+    val events: SharedFlow<ServerEvent> = _events
+
+    /** The bound UDP port (after [start]). */
+    var port: Int = 0
+        private set
+
+    /** Binds the socket (preferred port, else any) and serves until [scope] is cancelled. */
+    fun start(scope: CoroutineScope): Job {
+        val s = try {
+            DatagramSocket(InetSocketAddress(preferredPort))
+        } catch (_: BindException) {
+            DatagramSocket(InetSocketAddress(0))
+        }
+        s.soTimeout = 500
+        socket = s
+        port = s.localPort
+        val job = scope.launch(Dispatchers.IO) {
+            launch { expireLoop() }
+            val buf = ByteArray(2048)
+            while (isActive) {
+                val packet = DatagramPacket(buf, buf.size)
+                try {
+                    s.receive(packet)
+                } catch (_: SocketTimeoutException) {
+                    continue
+                } catch (_: SocketException) {
+                    break
+                }
+                runCatching { handle(packet.data.copyOf(packet.length), packet.socketAddress) }
+            }
+        }
+        job.invokeOnCompletion { stop() }
+        return job
+    }
+
+    private fun stop() {
+        socket?.close()
+        sessions.values.toList().forEach { end(it) }
+    }
+
+    /** Opens a pairing window; the returned secret goes into the QR code. Replaces any open one. */
+    fun startPairing(): ByteArray {
+        val secret = randomBytes(32)
+        pairing = Pairing(secret, clock() + Protocol.PAIRING_TTL_MS)
+        return secret
+    }
+
+    fun cancelPairing() {
+        pairing = null
+    }
+
+    /** Ends the sessions of a phone that was removed from the trust store. */
+    fun disconnect(keyId: String) {
+        sessions.values.filter { it.keyId == keyId }.forEach { end(it) }
+    }
+
+    private fun handle(packet: ByteArray, from: SocketAddress) {
+        if (packet.isEmpty() || packet.size > Wire.MAX_PACKET) return
+        when (packet[0]) {
+            Wire.DATA -> handleData(packet, from)
+            Wire.HANDSHAKE_INIT, Wire.PAIR_INIT -> if (limiter.tryAcquire(clock())) handleHandshake(packet, from)
+        }
+    }
+
+    private fun handleHandshake(packet: ByteArray, from: SocketAddress) {
+        val hs = Wire.parseHandshake(packet) ?: return
+        val isPairing = hs.type == Wire.PAIR_INIT
+        val pairingNow = pairing
+        val psk = if (isPairing) {
+            if (pairingNow == null || clock() > pairingNow.expiresAt) return
+            pairingNow.secret
+        } else null
+        val noise = IkHandshake.responder(identity, Protocol.prologue(hs.type, hs.index), psk)
+        val payload = try {
+            noise.readMessage1(hs.noise)
+        } catch (_: CryptoException) {
+            return // wrong key, wrong/expired pairing secret, or garbage
+        }
+        val phoneKey = noise.remoteStatic ?: return
+        val (timestamp, phoneName) = runCatching { HandshakePayload.parseInit(payload) }.getOrNull() ?: return
+        val id = keyId(phoneKey)
+
+        if (!isPairing && !trust.isTrusted(phoneKey)) return
+        // A handshake older than the last one is a replay, unless that phone has no live session
+        // (then a replay can't disturb anything, and a phone whose clock went back can reconnect)
+        val last = lastTimestamp[id]
+        if (last != null && timestamp <= last && sessions.values.any { it.keyId == id }) return
+
+        if (isPairing) {
+            if (pairing !== pairingNow) return // used by a concurrent handshake
+            pairing = null // single use
+            trust.add(phoneKey, phoneName)
+            _events.tryEmit(ServerEvent.Paired(id, phoneName))
+        }
+        lastTimestamp[id] = timestamp
+
+        val localIndex = newIndex()
+        val (reply, keys) = noise.writeMessage2(HandshakePayload.response(localIndex, name()))
+        // One session per phone: the new handshake replaces the old session
+        sessions.values.filter { it.keyId == id }.forEach { end(it) }
+        sessions[localIndex] = Peer(TransportSession(localIndex, hs.index, keys), phoneKey, from, clock())
+        publishConnected()
+        send(Wire.handshake(Wire.HANDSHAKE_RESP, hs.index, reply), from)
+    }
+
+    private fun handleData(packet: ByteArray, from: SocketAddress) {
+        val peer = sessions[Wire.receiverIndex(packet) ?: return] ?: return
+        val payload = peer.session.open(packet) ?: return
+        if (!trust.isTrusted(peer.publicKey)) {
+            end(peer)
+            return
+        }
+        peer.endpoint = from // roaming: answer where the phone is now
+        peer.lastSeen = clock()
+        val replies = ArrayList<Message>()
+        var buttonSeen = false
+        for (m in Message.decode(payload)) when (m) {
+            is Message.Move -> sink.move(m.dx, m.dy)
+            is Message.Scroll -> sink.scroll(m.dx, m.dy)
+            is Message.Button -> {
+                buttonSeen = true
+                if (peer.receiver.accept(m.seq)) {
+                    synchronized(peer.pressed) { if (m.down) peer.pressed += m.button else peer.pressed -= m.button }
+                    sink.button(m.button, m.down)
+                }
+            }
+            is Message.Ping -> replies += Message.Pong(m.id)
+            Message.Bye -> {
+                end(peer)
+                return
+            }
+            is Message.Ack, is Message.Pong -> Unit
+        }
+        if (buttonSeen) peer.receiver.ack()?.let { replies += Message.Ack(it) }
+        if (replies.isNotEmpty()) send(peer.session.seal(Message.encode(replies)), from)
+    }
+
+    private suspend fun expireLoop() {
+        while (true) {
+            delay(1_000)
+            val now = clock()
+            sessions.values.filter { now - it.lastSeen > Protocol.SESSION_TIMEOUT_MS }.forEach { end(it) }
+            pairing?.let { if (now > it.expiresAt) pairing = null }
+        }
+    }
+
+    private fun end(peer: Peer) {
+        if (sessions.remove(peer.session.localIndex) == null) return
+        val held = synchronized(peer.pressed) { peer.pressed.toList().also { peer.pressed.clear() } }
+        held.forEach { runCatching { sink.button(it, false) } }
+        publishConnected()
+    }
+
+    private fun publishConnected() {
+        _connected.value = sessions.values.map { it.keyId }.toSet()
+    }
+
+    private fun newIndex(): Int {
+        while (true) {
+            val i = secureRandom.nextInt()
+            if (i != 0 && !sessions.containsKey(i)) return i
+        }
+    }
+
+    private fun send(data: ByteArray, to: SocketAddress) {
+        runCatching { socket?.send(DatagramPacket(data, data.size, to)) }
+    }
+}
+
+/** Token bucket limiting handshake work (each costs a few X25519 operations). */
+internal class RateLimiter(private val perSecond: Int) {
+    private var tokens = perSecond.toDouble()
+    private var last = 0L
+
+    @Synchronized
+    fun tryAcquire(now: Long): Boolean {
+        tokens = minOf(perSecond.toDouble(), tokens + (now - last) * perSecond / 1000.0)
+        last = now
+        if (tokens < 1) return false
+        tokens -= 1
+        return true
+    }
+}

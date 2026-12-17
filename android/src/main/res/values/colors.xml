@@ -1,0 +1,6 @@
+<resources>
+    <!-- Window background before Compose draws: keep equal to Tokens.colors.background -->
+    <color name="thumbpad_background">#FF0C0E12</color>
+    <color name="ic_launcher_background">#FF151922</color>
+    <color name="ic_launcher_accent">#FF3DD9B3</color>
+</resources>

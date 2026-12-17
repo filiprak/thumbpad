@@ -1,0 +1,101 @@
+package com.thumbpad.android.data
+
+import android.content.Context
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.edit
+import com.thumbpad.android.touchpad.PadConfig
+import com.thumbpad.core.crypto.KeyPair
+import com.thumbpad.core.crypto.fromBase64Url
+import com.thumbpad.core.crypto.keyId
+import com.thumbpad.core.crypto.toBase64Url
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/** A PC this phone paired with; [publicKey] is pinned (only that PC can answer). */
+@Serializable
+data class PairedPc(
+    val publicKey: String,
+    val name: String,
+    val port: Int,
+    /** Last known IPv4 addresses, most recent first (fallback when mDNS finds nothing). */
+    val addresses: List<String>,
+    val pairedAt: Long,
+) {
+    val keyId: String get() = keyId(publicKey.fromBase64Url())
+}
+
+@Serializable
+data class PadSettings(
+    val pointerSpeed: Float = 1.5f,
+    val scrollSpeed: Float = 1f,
+    val naturalScroll: Boolean = true,
+    val tapToClick: Boolean = true,
+    val tapAndDrag: Boolean = true,
+    val haptics: Boolean = true,
+) {
+    fun toConfig() = PadConfig(pointerSpeed, scrollSpeed, naturalScroll, tapToClick, tapAndDrag)
+}
+
+/**
+ * Everything the phone keeps, in app-private SharedPreferences (not backed up): its X25519
+ * identity key, the paired PCs and the touchpad settings.
+ */
+class PhoneStore(context: Context) {
+    private val prefs = context.getSharedPreferences("thumbpad", Context.MODE_PRIVATE)
+    private val json = Json { ignoreUnknownKeys = true }
+    private val resolver = context.contentResolver
+
+    val identity: KeyPair = prefs.getString(KEY_IDENTITY, null)?.let { runCatching { KeyPair(it.fromBase64Url()) }.getOrNull() }
+        ?: KeyPair.generate().also { k -> prefs.edit { putString(KEY_IDENTITY, k.privateKey.toBase64Url()) } }
+
+    private val _pcs = MutableStateFlow(read(KEY_PCS) { json.decodeFromString<List<PairedPc>>(it) } ?: emptyList())
+    val pcs: StateFlow<List<PairedPc>> = _pcs.asStateFlow()
+
+    private val _settings = MutableStateFlow(read(KEY_SETTINGS) { json.decodeFromString<PadSettings>(it) } ?: PadSettings())
+    val settings: StateFlow<PadSettings> = _settings.asStateFlow()
+
+    /** Shown on the PC's list of paired phones. */
+    val deviceName: String
+        get() = Settings.Global.getString(resolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() }
+            ?: Build.MODEL
+
+    fun pc(keyId: String): PairedPc? = _pcs.value.firstOrNull { it.keyId == keyId }
+
+    @Synchronized
+    fun savePc(pc: PairedPc) = savePcs(_pcs.value.filterNot { it.keyId == pc.keyId } + pc)
+
+    @Synchronized
+    fun removePc(keyId: String) = savePcs(_pcs.value.filterNot { it.keyId == keyId })
+
+    /** Remembers where [keyId] answered, so the next connection tries it first. */
+    @Synchronized
+    fun rememberAddress(keyId: String, address: String, port: Int) {
+        val pc = pc(keyId) ?: return
+        if (pc.addresses.firstOrNull() == address && pc.port == port) return
+        savePc(pc.copy(addresses = (listOf(address) + pc.addresses).distinct().take(4), port = port))
+    }
+
+    fun updateSettings(change: (PadSettings) -> PadSettings) {
+        val s = change(_settings.value)
+        _settings.value = s
+        prefs.edit { putString(KEY_SETTINGS, json.encodeToString(s)) }
+    }
+
+    private fun savePcs(list: List<PairedPc>) {
+        _pcs.value = list
+        prefs.edit { putString(KEY_PCS, json.encodeToString(list)) }
+    }
+
+    private fun <T> read(key: String, decode: (String) -> T): T? =
+        prefs.getString(key, null)?.let { runCatching { decode(it) }.getOrNull() }
+
+    private companion object {
+        const val KEY_IDENTITY = "identity"
+        const val KEY_PCS = "pcs"
+        const val KEY_SETTINGS = "settings"
+    }
+}

@@ -1,0 +1,167 @@
+package com.thumbpad.android.ui.state
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.thumbpad.android.data.PairedPc
+import com.thumbpad.android.data.PadSettings
+import com.thumbpad.android.data.PhoneStore
+import com.thumbpad.android.discovery.FoundPc
+import com.thumbpad.android.discovery.NsdDiscovery
+import com.thumbpad.core.crypto.fromBase64Url
+import com.thumbpad.core.crypto.keyId
+import com.thumbpad.core.crypto.toBase64Url
+import com.thumbpad.core.net.ClientState
+import com.thumbpad.core.net.ThumbpadClient
+import com.thumbpad.core.pairing.PairingOffer
+import java.net.InetSocketAddress
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+sealed interface Screen {
+    data object Home : Screen
+    data object Scan : Screen
+    data object Settings : Screen
+
+    /** The touchpad for PC [keyId]; [pairing] is set while pairing with a scanned code. */
+    data class Touchpad(val keyId: String, val pairing: PairingOffer? = null) : Screen
+}
+
+/** A PC on the home screen: paired (with [found] if it is on the network now) or only found. */
+data class PcItem(val keyId: String, val name: String, val paired: PairedPc?, val found: FoundPc?)
+
+/** The live connection shown by the touchpad screen. */
+data class Session(val keyId: String, val pcName: String, val state: ClientState)
+
+class AppViewModel(app: Application) : AndroidViewModel(app) {
+    val store = PhoneStore(app)
+    private val discovery = NsdDiscovery(app)
+
+    // --- Navigation ----------------------------------------------------------------------------
+
+    private val _stack = MutableStateFlow<List<Screen>>(listOf(Screen.Home))
+    val stack: StateFlow<List<Screen>> = _stack.asStateFlow()
+
+    fun open(screen: Screen) {
+        _stack.value += screen
+    }
+
+    fun back() {
+        if (_stack.value.size > 1) _stack.value = _stack.value.dropLast(1)
+    }
+
+    private fun replaceTop(screen: Screen) {
+        _stack.value = _stack.value.dropLast(1) + screen
+    }
+
+    // --- Computers -----------------------------------------------------------------------------
+
+    val computers: StateFlow<List<PcItem>> = combine(store.pcs, discovery.found) { pcs, found ->
+        val byId = found.values.associateBy { it.keyId }
+        val paired = pcs.sortedByDescending { it.pairedAt }.map { PcItem(it.keyId, it.name, it, byId[it.keyId]) }
+        val unpaired = found.values.filter { f -> pcs.none { it.keyId == f.keyId } }
+            .map { PcItem(it.keyId, it.serviceName, null, it) }
+        paired + unpaired
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    fun startDiscovery() = discovery.start()
+    fun stopDiscovery() = discovery.stop()
+
+    fun forget(keyId: String) = store.removePc(keyId)
+
+    /** A scanned QR code: pair (or re-pair) with that PC. */
+    fun onScanned(offer: PairingOffer) {
+        replaceTop(Screen.Touchpad(keyId(offer.publicKey), offer))
+    }
+
+    /** A pairing code opened as a link: pair from the home screen. */
+    fun onPairingLink(offer: PairingOffer) {
+        _stack.value = listOf(Screen.Home, Screen.Touchpad(keyId(offer.publicKey), offer))
+    }
+
+    // --- Connection ----------------------------------------------------------------------------
+
+    private var client: ThumbpadClient? = null
+    private var clientJobs: List<Job> = emptyList()
+
+    private val _session = MutableStateFlow<Session?>(null)
+    val session: StateFlow<Session?> = _session.asStateFlow()
+
+    /** The client the touchpad sends to (null while there is none). */
+    val activeClient: ThumbpadClient? get() = client
+
+    /** Connects to the PC of the touchpad screen on top (pairing first if it carries a code). */
+    fun connect() {
+        val target = _stack.value.lastOrNull() as? Screen.Touchpad ?: return
+        disconnect()
+        val offer = target.pairing
+        val pc = store.pc(target.keyId)
+        val publicKey = offer?.publicKey ?: pc?.publicKey?.fromBase64Url() ?: return
+        val name = offer?.name?.ifBlank { null } ?: pc?.name ?: "Computer"
+        val port = offer?.port ?: pc?.port ?: 0
+
+        fun found() = discovery.found.value.values.filter { it.keyId == target.keyId }
+        val candidates = found().flatMap { f -> f.addresses.map { InetSocketAddress(it, f.port) } } +
+            (offer?.addresses ?: pc?.addresses.orEmpty()).map { InetSocketAddress(it, port) }
+
+        val c = ThumbpadClient(
+            identity = store.identity,
+            deviceName = store.deviceName,
+            pcPublicKey = publicKey,
+            candidates = candidates,
+            pairingSecret = offer?.secret,
+            onPaired = { pcName ->
+                store.savePc(
+                    PairedPc(publicKey.toBase64Url(), pcName.ifBlank { name }, port, offer?.addresses.orEmpty(), System.currentTimeMillis())
+                )
+                viewModelScope.launch { replaceTop(Screen.Touchpad(target.keyId)) }
+            },
+        )
+        client = c
+        _session.value = Session(target.keyId, name, c.state.value)
+        clientJobs = listOf(
+            c.start(viewModelScope),
+            viewModelScope.launch {
+                c.state.collect { state ->
+                    if (state is ClientState.Connected) {
+                        val addr = state.address as? InetSocketAddress
+                        addr?.address?.hostAddress?.let { store.rememberAddress(target.keyId, it, addr.port) }
+                    }
+                    _session.value = Session(target.keyId, (state as? ClientState.Connected)?.pcName ?: name, state)
+                }
+            },
+            // PCs found (or re-found on a new address) after the screen opened
+            viewModelScope.launch {
+                discovery.found.collect {
+                    c.addCandidates(found().flatMap { f -> f.addresses.map { a -> InetSocketAddress(a, f.port) } })
+                }
+            },
+        )
+    }
+
+    fun disconnect() {
+        clientJobs.drop(1).forEach { it.cancel() }
+        client?.let { c -> viewModelScope.launch(Dispatchers.IO) { c.close() } }
+        client = null
+        clientJobs = emptyList()
+        _session.value = null
+    }
+
+    // --- Settings ------------------------------------------------------------------------------
+
+    val settings: StateFlow<PadSettings> = store.settings
+
+    fun updateSettings(change: (PadSettings) -> PadSettings) = store.updateSettings(change)
+
+    override fun onCleared() {
+        disconnect()
+        discovery.stop()
+    }
+}

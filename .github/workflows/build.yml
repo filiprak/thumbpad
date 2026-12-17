@@ -1,0 +1,217 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Version from the VERSION file. Apps are built (and published) only for v* tags or when VERSION
+  # is higher than the version of the rolling "latest" release; otherwise only the tests run.
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      build: ${{ steps.v.outputs.build }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(tr -d '[:space:]' < VERSION)
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::VERSION must be MAJOR.MINOR.PATCH, got '$VERSION'"
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match VERSION $VERSION"
+            exit 1
+          fi
+          BUILD=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            BUILD=false
+          elif [ "$GITHUB_REF_TYPE" != tag ]; then
+            PUBLISHED=$(gh release view latest --repo "$GITHUB_REPOSITORY" --json name --jq .name 2>/dev/null | sed -n 's/.*(\([0-9.]*\))$/\1/p' || true)
+            if [ -n "$PUBLISHED" ]; then
+              HIGHEST=$(printf '%s\n' "$PUBLISHED" "$VERSION" | sort -V | tail -n1)
+              if [ "$PUBLISHED" = "$VERSION" ] || [ "$HIGHEST" != "$VERSION" ]; then
+                echo "::notice::VERSION $VERSION is not higher than the published $PUBLISHED: tests only"
+                BUILD=false
+              fi
+            fi
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: "platforms;android-37.2 build-tools;36.0.0 platform-tools"
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Unit tests (core, desktop, android)
+        run: ./gradlew :core:test :desktop:test :android:testDebugUnitTest
+
+  android:
+    needs: [version, test]
+    if: needs.version.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: "platforms;android-37.2 build-tools;36.0.0 platform-tools"
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Decode release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.THUMBPAD_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::No release keystore secret: the APK is debug-signed and nothing will be published"
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "THUMBPAD_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+      - name: Build release APK
+        env:
+          THUMBPAD_KEYSTORE_PASSWORD: ${{ secrets.THUMBPAD_KEYSTORE_PASSWORD }}
+          THUMBPAD_KEY_ALIAS: ${{ secrets.THUMBPAD_KEY_ALIAS }}
+          THUMBPAD_KEY_PASSWORD: ${{ secrets.THUMBPAD_KEY_PASSWORD }}
+        run: |
+          ./gradlew :android:assembleRelease
+          mkdir -p dist
+          cp android/build/outputs/apk/release/android-release.apk dist/thumbpad.apk
+      - name: Remove keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android
+          path: dist/thumbpad.apk
+          if-no-files-found: error
+          retention-days: 30
+
+  linux:
+    needs: [version, test]
+    if: needs.version.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Build .deb
+        run: |
+          ./gradlew :desktop:packageDeb
+          mkdir -p dist
+          packaging/linux/patch-deb.sh desktop/build/compose/binaries/main/deb/*.deb dist/thumbpad-linux-amd64.deb
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: dist/thumbpad-linux-amd64.deb
+          if-no-files-found: error
+          retention-days: 30
+
+  windows:
+    needs: [version, test]
+    if: needs.version.outputs.build == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Build .msi
+        shell: bash
+        run: |
+          ./gradlew :desktop:packageMsi
+          mkdir -p dist
+          cp desktop/build/compose/binaries/main/msi/*.msi dist/thumbpad-windows-x64.msi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: dist/thumbpad-windows-x64.msi
+          if-no-files-found: error
+          retention-days: 30
+
+  # Rolling "latest" release: always the newest main build, under fixed URLs
+  #   https://github.com/<owner>/<repo>/releases/download/latest/<asset>
+  # Both apps' updaters (core Updater) read the version from the title "Latest build (1.2.3)"
+  # and download thumbpad.apk / thumbpad-linux-amd64.deb / thumbpad-windows-x64.msi: keep them stable.
+  # Published only with the release keystore (a debug-signed APK can't update installed apps).
+  publish:
+    needs: [version, android, linux, windows]
+    if: needs.version.outputs.build == 'true' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Check signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.THUMBPAD_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::No release keystore secret: not publishing"
+            echo "PUBLISH=false" >> "$GITHUB_ENV"
+          else
+            echo "PUBLISH=true" >> "$GITHUB_ENV"
+          fi
+          ls -la dist
+      - name: Publish rolling latest release
+        if: env.PUBLISH == 'true' && github.ref_type == 'branch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          git tag -f latest "$GITHUB_SHA"
+          git push -f origin refs/tags/latest
+          NOTES="Rolling build of \`${GITHUB_SHA::7}\` (version ${VERSION}). Updated on every push to ${GITHUB_REF_NAME}.
+
+          - **Android:** thumbpad.apk
+          - **Linux (Debian/Ubuntu):** thumbpad-linux-amd64.deb
+          - **Windows:** thumbpad-windows-x64.msi"
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest dist/* --clobber
+            gh release edit latest --title "Latest build (${VERSION})" --notes "$NOTES" --prerelease
+          else
+            gh release create latest dist/* --title "Latest build (${VERSION})" --notes "$NOTES" --prerelease
+          fi
+      - name: Publish versioned release (v* tags)
+        if: env.PUBLISH == 'true' && github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v3
+        with:
+          files: dist/*
+          generate_release_notes: true

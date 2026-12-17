@@ -1,0 +1,263 @@
+package com.thumbpad.core.net
+
+import com.thumbpad.core.crypto.CryptoException
+import com.thumbpad.core.crypto.IkHandshake
+import com.thumbpad.core.crypto.KeyPair
+import com.thumbpad.core.crypto.secureRandom
+import com.thumbpad.core.protocol.HandshakePayload
+import com.thumbpad.core.protocol.Message
+import com.thumbpad.core.protocol.MouseButton
+import com.thumbpad.core.protocol.Protocol
+import com.thumbpad.core.protocol.ReliableSender
+import com.thumbpad.core.protocol.TransportSession
+import com.thumbpad.core.protocol.Wire
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetSocketAddress
+import java.net.SocketAddress
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+sealed interface ClientState {
+    /** Handshaking (first time, or again after the PC went quiet). */
+    data class Connecting(val attempt: Int) : ClientState
+    data class Connected(val pcName: String, val address: SocketAddress) : ClientState
+    /** Gave up: [reason] says why. A paired PC keeps being retried; pairing stops here. */
+    data class Failed(val reason: Reason) : ClientState
+    data object Closed : ClientState
+
+    enum class Reason { PairingFailed, Unreachable }
+}
+
+/**
+ * The phone side. Handshakes with the PC at every [candidates] address at once (the first that
+ * answers wins), then streams pointer events over the encrypted session, pinging when idle and
+ * re-handshaking when the PC goes quiet.
+ *
+ * @param pcPublicKey the PC's static key, from the pairing QR code; only that PC can answer.
+ * @param pairingSecret set for the first connection (pairing); afterwards the PC trusts this
+ *   phone's key and plain IK is used.
+ */
+class ThumbpadClient(
+    private val identity: KeyPair,
+    private val deviceName: String,
+    private val pcPublicKey: ByteArray,
+    candidates: List<InetSocketAddress>,
+    private var pairingSecret: ByteArray? = null,
+    private val onPaired: (pcName: String) -> Unit = {},
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    private class PendingHandshake(val index: Int, val noise: IkHandshake)
+
+    @Volatile private var candidates: List<InetSocketAddress> = candidates.distinct()
+    @Volatile private var session: TransportSession? = null
+    @Volatile private var endpoint: SocketAddress? = null
+    @Volatile private var pending: PendingHandshake? = null
+    @Volatile private var lastHeard = 0L
+    @Volatile private var lastSent = 0L
+    private var lastTimestamp = 0L
+    private var pingId = 0
+
+    private val socket = DatagramSocket().apply { soTimeout = 200 }
+    private val reliable = ReliableSender()
+    private val outbox = Channel<Message>(Channel.UNLIMITED)
+    private val connectedSignal = Channel<Unit>(Channel.CONFLATED)
+
+    private val _state = MutableStateFlow<ClientState>(ClientState.Connecting(0))
+    val state: StateFlow<ClientState> = _state.asStateFlow()
+
+    private var job: Job? = null
+
+    /** Adds addresses learnt later (e.g. mDNS resolved after the screen opened). */
+    fun addCandidates(more: List<InetSocketAddress>) {
+        candidates = (more + candidates).distinct()
+    }
+
+    fun start(scope: CoroutineScope): Job = scope.launch(Dispatchers.IO) {
+        launch { receiveLoop() }
+        launch { sendLoop() }
+        connectLoop()
+    }.also { job = it }
+
+    // --- Events from the touchpad (any thread) -------------------------------------------------
+
+    fun move(dx: Float, dy: Float) {
+        if (dx != 0f || dy != 0f) outbox.trySend(Message.Move(dx, dy))
+    }
+
+    fun scroll(dx: Float, dy: Float) {
+        if (dx != 0f || dy != 0f) outbox.trySend(Message.Scroll(dx, dy))
+    }
+
+    fun button(button: MouseButton, down: Boolean) {
+        if (session == null) return // a press can't be delivered; don't replay it later
+        outbox.trySend(reliable.enqueue(button, down))
+    }
+
+    fun click(button: MouseButton) {
+        button(button, true)
+        button(button, false)
+    }
+
+    /** Tells the PC we are leaving (it releases any held button) and stops. */
+    fun close() {
+        session?.let { s -> runCatching { send(s.seal(Message.encode(listOf(Message.Bye)))) } }
+        _state.value = ClientState.Closed
+        job?.cancel()
+        socket.close()
+    }
+
+    // --- Loops ---------------------------------------------------------------------------------
+
+    private suspend fun connectLoop() {
+        var attempt = 0
+        val pairingDeadline = clock() + PAIRING_TIMEOUT_MS
+        while (true) {
+            if (session == null) {
+                attempt++
+                if (pairingSecret != null && clock() > pairingDeadline) {
+                    _state.value = ClientState.Failed(ClientState.Reason.PairingFailed)
+                    return
+                }
+                if (pairingSecret == null && attempt > UNREACHABLE_AFTER) {
+                    _state.value = ClientState.Failed(ClientState.Reason.Unreachable)
+                }
+                if (_state.value !is ClientState.Failed) _state.value = ClientState.Connecting(attempt)
+                sendHandshake()
+                withTimeoutOrNull(minOf(400L * attempt, 2_000L)) { connectedSignal.receive() }
+            } else {
+                delay(250)
+                if (clock() - lastHeard > Protocol.PEER_SILENT_MS) {
+                    session = null // re-handshake; the PC will replace its session
+                    reliable.reset()
+                    attempt = 0
+                }
+            }
+        }
+    }
+
+    private fun sendHandshake() {
+        val index = newIndex()
+        val psk = pairingSecret
+        val type = if (psk != null) Wire.PAIR_INIT else Wire.HANDSHAKE_INIT
+        val noise = IkHandshake.initiator(identity, pcPublicKey, Protocol.prologue(type, index), psk)
+        val ts = maxOf(clock(), lastTimestamp + 1).also { lastTimestamp = it }
+        val msg = noise.writeMessage1(HandshakePayload.init(ts, deviceName))
+        pending = PendingHandshake(index, noise)
+        val packet = Wire.handshake(type, index, msg)
+        // Try the last good address first, then every candidate
+        (listOfNotNull(endpoint) + candidates).distinct().forEach { send(packet, it) }
+    }
+
+    private fun receiveLoop() {
+        val buf = ByteArray(2048)
+        while (!socket.isClosed) {
+            val packet = DatagramPacket(buf, buf.size)
+            try {
+                socket.receive(packet)
+            } catch (_: SocketTimeoutException) {
+                continue
+            } catch (_: SocketException) {
+                return
+            }
+            val data = packet.data.copyOf(packet.length)
+            runCatching {
+                when (data.firstOrNull()) {
+                    Wire.HANDSHAKE_RESP -> onResponse(data, packet.socketAddress)
+                    Wire.DATA -> onData(data)
+                }
+            }
+        }
+    }
+
+    private fun onResponse(data: ByteArray, from: SocketAddress) {
+        val hs = Wire.parseHandshake(data) ?: return
+        val p = pending ?: return
+        if (hs.index != p.index) return
+        val (payload, keys) = try {
+            p.noise.readMessage2(hs.noise)
+        } catch (_: CryptoException) {
+            return // not our PC
+        }
+        val (remoteIndex, pcName) = HandshakePayload.parseResponse(payload)
+        pending = null
+        reliable.reset()
+        session = TransportSession(p.index, remoteIndex, keys)
+        endpoint = from
+        lastHeard = clock()
+        if (pairingSecret != null) {
+            pairingSecret = null
+            onPaired(pcName)
+        }
+        _state.value = ClientState.Connected(pcName, from)
+        connectedSignal.trySend(Unit)
+    }
+
+    private fun onData(data: ByteArray) {
+        val s = session ?: return
+        val payload = s.open(data) ?: return
+        lastHeard = clock()
+        for (m in Message.decode(payload)) if (m is Message.Ack) reliable.onAck(m.seq)
+    }
+
+    private suspend fun sendLoop() {
+        while (true) {
+            val first = withTimeoutOrNull(Protocol.RESEND_MS) { outbox.receive() }
+            val s = session
+            if (s == null) {
+                // Not connected: moves are stale by the time we are; drop them
+                if (first != null) while (outbox.tryReceive().isSuccess) Unit
+                continue
+            }
+            var dx = 0f
+            var dy = 0f
+            var sx = 0f
+            var sy = 0f
+            fun take(m: Message) {
+                when (m) {
+                    is Message.Move -> { dx += m.dx; dy += m.dy }
+                    is Message.Scroll -> { sx += m.dx; sy += m.dy }
+                    else -> Unit // buttons are sent from the reliable queue
+                }
+            }
+            first?.let(::take)
+            while (true) take(outbox.tryReceive().getOrNull() ?: break)
+
+            val now = clock()
+            val messages = ArrayList<Message>(4)
+            if (dx != 0f || dy != 0f) messages += Message.Move(dx, dy)
+            if (sx != 0f || sy != 0f) messages += Message.Scroll(sx, sy)
+            messages += reliable.due(now)
+            if (messages.isEmpty() && now - lastSent >= Protocol.PING_INTERVAL_MS) messages += Message.Ping(pingId++)
+            if (messages.isNotEmpty()) {
+                send(s.seal(Message.encode(messages)))
+                lastSent = now
+            }
+        }
+    }
+
+    private fun send(data: ByteArray, to: SocketAddress? = endpoint) {
+        to ?: return
+        runCatching { socket.send(DatagramPacket(data, data.size, to)) }
+    }
+
+    private fun newIndex(): Int {
+        while (true) secureRandom.nextInt().let { if (it != 0) return it }
+    }
+
+    private companion object {
+        const val PAIRING_TIMEOUT_MS = 10_000L
+        const val UNREACHABLE_AFTER = 8
+    }
+}

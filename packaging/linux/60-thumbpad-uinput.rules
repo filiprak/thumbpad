@@ -1,0 +1,3 @@
+# Thumbpad: lets the user at the active seat create the virtual mouse (/dev/uinput).
+# "uaccess" grants an ACL to the logged-in user only, not to every account.
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"

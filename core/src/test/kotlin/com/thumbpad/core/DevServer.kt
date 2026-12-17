@@ -1,0 +1,41 @@
+package com.thumbpad.core
+
+import com.thumbpad.core.crypto.KeyPair
+import com.thumbpad.core.crypto.keyId
+import com.thumbpad.core.net.InputSink
+import com.thumbpad.core.net.ServerEvent
+import com.thumbpad.core.net.ThumbpadServer
+import com.thumbpad.core.net.TrustStore
+import com.thumbpad.core.pairing.PairingOffer
+import com.thumbpad.core.protocol.MouseButton
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+
+/**
+ * Headless stand-in for the PC app, for testing the phone app: logs received events instead of
+ * moving the mouse, and prints a pairing link (open it on the phone, e.g. `adb shell am start -d`).
+ *
+ *   ./gradlew :core:devServer --args="10.0.2.2"     # address the phone/emulator reaches this PC at
+ */
+fun main(args: Array<String>) = runBlocking {
+    val address = args.firstOrNull() ?: "10.0.2.2"
+    val trusted = mutableSetOf<String>()
+    val identity = KeyPair.generate()
+    val sink = object : InputSink {
+        var moves = 0
+        override fun move(dx: Float, dy: Float) { if (moves++ % 10 == 0) println("move #$moves ($dx, $dy)") }
+        override fun scroll(dx: Float, dy: Float) = println("scroll ($dx, $dy)")
+        override fun button(button: MouseButton, down: Boolean) = println("button $button ${if (down) "down" else "up"}")
+    }
+    val trust = object : TrustStore {
+        override fun isTrusted(publicKey: ByteArray) = keyId(publicKey) in trusted
+        override fun add(publicKey: ByteArray, name: String) { trusted += keyId(publicKey); println("paired: $name") }
+    }
+    val server = ThumbpadServer(identity, { "Dev server" }, trust, sink)
+    server.start(this)
+    launch { server.events.collect { if (it is ServerEvent.Paired) println("event: $it") } }
+    launch { server.connected.collect { println("connected: $it") } }
+    val offer = PairingOffer(identity.publicKey, server.startPairing(), server.port, listOf(address), "Dev server")
+    println("PAIRING_URI ${offer.toUri()}")
+    System.out.flush()
+}
