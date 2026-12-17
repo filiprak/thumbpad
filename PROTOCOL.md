@@ -10,7 +10,8 @@ Code: `core/src/main/kotlin/com/thumbpad/core/` (`crypto/`, `protocol/`, `net/`,
 
 Each PC and each phone has a long-term **X25519 key pair**, created on first start and kept in
 private storage (PC: `~/.config/thumbpad/identity.key` or `%APPDATA%\Thumbpad\identity.key`,
-mode 0600; phone: app-private preferences, excluded from backup). A key's **key id** is the first
+mode 0600; phone: app-private preferences, excluded from backup and from device-to-device
+transfer, so a new phone gets its own key and is paired again). A key's **key id** is the first
 8 bytes of its SHA-256, shown as a fingerprint in both apps.
 
 ## Discovery (untrusted)
