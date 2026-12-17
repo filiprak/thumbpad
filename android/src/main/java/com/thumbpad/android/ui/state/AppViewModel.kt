@@ -132,6 +132,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             pcPublicKey = publicKey,
             candidates = candidates,
             pairingSecret = offer?.secret,
+            nextTimestamp = store.nextHandshakeTimestamp,
             onPaired = { pcName ->
                 store.savePc(
                     PairedPc(publicKey.toBase64Url(), pcName.ifBlank { name }, port, offer?.addresses.orEmpty(), System.currentTimeMillis())

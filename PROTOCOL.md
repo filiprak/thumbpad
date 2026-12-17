@@ -47,8 +47,10 @@ the phone's static key (encrypted) and a timestamp; the PC answers only if that 
 trusted list. Result: mutual authentication and fresh session keys (forward secrecy from the
 ephemeral keys). The prologue binds protocol version, packet type and session index.
 
-Handshake replay: the PC rejects a message 1 whose timestamp isn't newer than the last one from
-that phone while a session with it is live. Handshakes are rate-limited per source
+Handshake replay: the PC rejects a message 1 whose timestamp isn't newer than the last one it
+accepted from that phone, which it keeps in `phones.json` across restarts. The phone's timestamps
+are wall-clock milliseconds, but always above the last one it sent (kept in its preferences), so
+a clock going back doesn't lock it out. Handshakes are rate-limited per source
 address (10/s) and overall (300/s), so one flooding sender can't lock real phones out. (A
 sender forging many source addresses can still use up the overall budget.)
 

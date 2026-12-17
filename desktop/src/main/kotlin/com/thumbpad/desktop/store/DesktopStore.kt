@@ -15,14 +15,20 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 @Serializable
-data class PairedPhone(val publicKey: String, val name: String, val pairedAt: Long) {
+data class PairedPhone(
+    val publicKey: String,
+    val name: String,
+    val pairedAt: Long,
+    /** The newest handshake timestamp accepted from it (older ones are replays). */
+    val lastHandshake: Long = 0,
+) {
     val keyId: String get() = keyId(publicKey.fromBase64Url())
 }
 
 /**
  * Everything the PC app keeps, in the per-user config directory (owner-only permissions):
  * - `identity.key`: the PC's private X25519 key (its identity; phones pin the public half)
- * - `phones.json`: the paired phones' public keys and names
+ * - `phones.json`: the paired phones' public keys, names and last handshake timestamps
  */
 class DesktopStore(val dir: File = defaultDir()) : TrustStore {
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
@@ -48,6 +54,18 @@ class DesktopStore(val dir: File = defaultDir()) : TrustStore {
         val encoded = publicKey.toBase64Url()
         val phone = PairedPhone(encoded, name.ifBlank { "Phone" }, System.currentTimeMillis())
         save(_phones.value.filterNot { it.publicKey == encoded } + phone)
+    }
+
+    override fun lastHandshake(publicKey: ByteArray): Long {
+        val encoded = publicKey.toBase64Url()
+        return _phones.value.firstOrNull { it.publicKey == encoded }?.lastHandshake ?: 0
+    }
+
+    @Synchronized
+    override fun setLastHandshake(publicKey: ByteArray, timestamp: Long) {
+        val encoded = publicKey.toBase64Url()
+        if (_phones.value.none { it.publicKey == encoded }) return
+        save(_phones.value.map { if (it.publicKey == encoded) it.copy(lastHandshake = maxOf(it.lastHandshake, timestamp)) else it })
     }
 
     @Synchronized

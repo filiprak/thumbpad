@@ -6,6 +6,7 @@ import com.thumbpad.core.net.InputSink
 import com.thumbpad.core.net.ThumbpadClient
 import com.thumbpad.core.net.ThumbpadServer
 import com.thumbpad.core.net.TrustStore
+import com.thumbpad.core.net.increasingTimestamps
 import com.thumbpad.core.protocol.KeyCode
 import com.thumbpad.core.protocol.MouseButton
 import com.thumbpad.core.protocol.PowerAction
@@ -47,9 +48,12 @@ class LoopbackTest {
         override fun text(text: String) { events += "text $text" }
         override fun power(action: PowerAction) { events += "power $action" }
     }
+    private val handshakes = Collections.synchronizedMap(mutableMapOf<String, Long>())
     private val trust = object : TrustStore {
         override fun isTrusted(publicKey: ByteArray) = publicKey.toList().toString() in trusted
         override fun add(publicKey: ByteArray, name: String) { trusted += publicKey.toList().toString() }
+        override fun lastHandshake(publicKey: ByteArray) = handshakes[publicKey.toList().toString()] ?: 0
+        override fun setLastHandshake(publicKey: ByteArray, timestamp: Long) { handshakes[publicKey.toList().toString()] = timestamp }
     }
     private val pcKey = KeyPair.generate()
     private val server = ThumbpadServer(pcKey, { "Test PC" }, trust, sink, preferredPort = 0)
@@ -99,13 +103,13 @@ class LoopbackTest {
     }
 
     /** Sends one raw message 1 from [phone]; true if the PC answered. */
-    private fun handshake(phone: KeyPair, psk: ByteArray?, timestamp: Long): Boolean = DatagramSocket().use { socket ->
+    private fun handshake(phone: KeyPair, psk: ByteArray?, timestamp: Long, port: Int = server.port): Boolean = DatagramSocket().use { socket ->
         val type = if (psk != null) Wire.PAIR_INIT else Wire.HANDSHAKE_INIT
         val index = secureRandom.nextInt(Int.MAX_VALUE - 1) + 1
         val noise = IkHandshake.initiator(phone, pcKey.publicKey, Protocol.prologue(type, index), psk)
         val packet = Wire.handshake(type, index, noise.writeMessage1(HandshakePayload.init(timestamp, "Phone")))
         socket.soTimeout = 1_000
-        socket.send(DatagramPacket(packet, packet.size, address().first()))
+        socket.send(DatagramPacket(packet, packet.size, InetSocketAddress("127.0.0.1", port)))
         val reply = DatagramPacket(ByteArray(2048), 2048)
         try {
             socket.receive(reply)
@@ -126,6 +130,36 @@ class LoopbackTest {
         assertFalse(handshake(KeyPair.generate(), secret, timestamp = 3)) // still single use
         trusted.clear() // the user removes the phone
         assertFalse(handshake(phone, secret, timestamp = 4))
+    }
+
+    @Test
+    fun `replayed handshakes are refused, also after the PC restarts`() {
+        server.start(scope)
+        val phone = KeyPair.generate()
+        assertTrue(handshake(phone, server.startPairing(), timestamp = 100))
+        assertTrue(handshake(phone, null, timestamp = 200))
+        assertFalse(handshake(phone, null, timestamp = 200)) // replay
+        assertTrue(handshake(phone, null, timestamp = 300))
+        assertTrue(server.connected.value.isNotEmpty())
+
+        // The phone leaves; its older handshakes still don't open a session
+        val restarted = ThumbpadServer(pcKey, { "Test PC" }, trust, sink, preferredPort = 0)
+        restarted.start(scope) // a restarted PC: the watermark comes from the trust store
+        assertFalse(handshake(phone, null, timestamp = 250, port = restarted.port))
+        assertFalse(handshake(phone, null, timestamp = 300, port = restarted.port))
+        assertTrue(restarted.connected.value.isEmpty())
+        assertTrue(handshake(phone, null, timestamp = 301, port = restarted.port))
+    }
+
+    @Test
+    fun `timestamps keep growing when the clock goes back`() {
+        var now = 1_000L
+        val next = increasingTimestamps(after = 5_000) { now }
+        assertEquals(5_001, next())
+        now = 9_000
+        assertEquals(9_000, next())
+        now = 2_000 // stepped back
+        assertEquals(9_001, next())
     }
 
     @Test

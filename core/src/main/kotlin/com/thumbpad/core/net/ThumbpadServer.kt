@@ -54,6 +54,13 @@ interface TrustStore {
     fun isTrusted(publicKey: ByteArray): Boolean
     /** A phone completed pairing; remember it (persisting it). */
     fun add(publicKey: ByteArray, name: String)
+
+    /** The newest handshake timestamp accepted from a trusted phone (0 if none yet). */
+    fun lastHandshake(publicKey: ByteArray): Long = 0
+
+    /** Remembers [timestamp] for [lastHandshake], ideally across restarts (else replays of
+     *  handshakes older than the phone's first one since the restart are accepted). */
+    fun setLastHandshake(publicKey: ByteArray, timestamp: Long) {}
 }
 
 sealed interface ServerEvent {
@@ -64,7 +71,8 @@ sealed interface ServerEvent {
  * The PC side: a UDP server that only accepts phones in its [TrustStore] (plain Noise IK) or one
  * holding the current pairing secret (IKpsk1), then applies their events to an [InputSink].
  *
- * Handshake replays are refused by a per-phone timestamp; transport replays by [TransportSession].
+ * Handshake replays are refused by a per-phone timestamp that only moves forward (kept in the
+ * [TrustStore]); transport replays by [TransportSession].
  * Buttons a phone holds are released when its session ends, so a vanished phone never leaves a
  * button stuck down.
  */
@@ -189,10 +197,10 @@ class ThumbpadServer(
         val id = keyId(phoneKey)
 
         if (!isPairing && !trust.isTrusted(phoneKey)) return
-        // A handshake older than the last one is a replay, unless that phone has no live session
-        // (then a replay can't disturb anything, and a phone whose clock went back can reconnect)
-        val last = lastTimestamp[id]
-        if (last != null && timestamp <= last && sessions.values.any { it.keyId == id }) return
+        // A handshake not newer than the last accepted one is a replay (the phone's timestamps
+        // only grow: it keeps its last one, so even a clock going back doesn't lower them)
+        val last = lastTimestamp[id] ?: trust.lastHandshake(phoneKey)
+        if (timestamp <= last) return
 
         if (isPairing) {
             val pairedKey = pairingNow!!.pairedKey
@@ -208,6 +216,7 @@ class ThumbpadServer(
             }
         }
         lastTimestamp[id] = timestamp
+        trust.setLastHandshake(phoneKey, timestamp)
 
         val localIndex = newIndex()
         val (reply, keys) = noise.writeMessage2(HandshakePayload.response(localIndex, name()))

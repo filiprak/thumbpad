@@ -9,6 +9,7 @@ import com.thumbpad.core.crypto.KeyPair
 import com.thumbpad.core.crypto.fromBase64Url
 import com.thumbpad.core.crypto.keyId
 import com.thumbpad.core.crypto.toBase64Url
+import com.thumbpad.core.net.increasingTimestamps
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -74,6 +75,15 @@ class PhoneStore(context: Context) {
         get() = Settings.Global.getString(resolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() }
             ?: Build.MODEL
 
+    /**
+     * The next handshake timestamp: wall-clock time, but always above the last one sent (kept
+     * here), since PCs refuse a handshake that isn't newer than the last they accepted.
+     */
+    val nextHandshakeTimestamp: () -> Long =
+        increasingTimestamps(after = prefs.getLong(KEY_LAST_HANDSHAKE, 0)).let { next ->
+            { next().also { prefs.edit { putLong(KEY_LAST_HANDSHAKE, it) } } }
+        }
+
     fun pc(keyId: String): PairedPc? = _pcs.value.firstOrNull { it.keyId == keyId }
 
     @Synchronized
@@ -108,5 +118,6 @@ class PhoneStore(context: Context) {
         const val KEY_IDENTITY = "identity"
         const val KEY_PCS = "pcs"
         const val KEY_SETTINGS = "settings"
+        const val KEY_LAST_HANDSHAKE = "lastHandshake"
     }
 }

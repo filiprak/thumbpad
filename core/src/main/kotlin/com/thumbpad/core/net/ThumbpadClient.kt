@@ -60,8 +60,11 @@ class ThumbpadClient(
     private val onPaired: (pcName: String) -> Unit = {},
     /** Milliseconds for timeouts (monotonic). */
     private val clock: () -> Long = ::monotonicMillis,
-    /** Wall-clock milliseconds for handshake timestamps, which the PC compares across sessions. */
-    private val wallClock: () -> Long = System::currentTimeMillis,
+    /**
+     * Handshake timestamps: each larger than the last one this phone ever sent (the PC refuses
+     * one that isn't newer than the last it accepted). Persist the last one to survive restarts.
+     */
+    private val nextTimestamp: () -> Long = increasingTimestamps(),
 ) {
     private class PendingHandshake(val index: Int, val noise: IkHandshake)
 
@@ -71,7 +74,6 @@ class ThumbpadClient(
     @Volatile private var pending: PendingHandshake? = null
     @Volatile private var lastHeard = 0L
     @Volatile private var lastSent = Long.MIN_VALUE / 2 // long ago: the monotonic clock's origin is arbitrary
-    private var lastTimestamp = 0L
     private var pingId = 0
 
     private val socket = DatagramSocket().apply { soTimeout = 200 }
@@ -173,8 +175,7 @@ class ThumbpadClient(
         val psk = pairingSecret
         val type = if (psk != null) Wire.PAIR_INIT else Wire.HANDSHAKE_INIT
         val noise = IkHandshake.initiator(identity, pcPublicKey, Protocol.prologue(type, index), psk)
-        val ts = maxOf(wallClock(), lastTimestamp + 1).also { lastTimestamp = it }
-        val msg = noise.writeMessage1(HandshakePayload.init(ts, deviceName))
+        val msg = noise.writeMessage1(HandshakePayload.init(nextTimestamp(), deviceName))
         pending = PendingHandshake(index, noise)
         val packet = Wire.handshake(type, index, msg)
         // Try the last good address first, then every candidate
@@ -281,4 +282,11 @@ class ThumbpadClient(
         const val PAIRING_TIMEOUT_MS = 10_000L
         const val UNREACHABLE_AFTER = 8
     }
+}
+
+/** Wall-clock milliseconds, or one more than the previous value if the clock didn't move ahead. */
+fun increasingTimestamps(after: Long = 0, wallClock: () -> Long = System::currentTimeMillis): () -> Long {
+    var last = after
+    val lock = Any()
+    return { synchronized(lock) { maxOf(wallClock(), last + 1).also { last = it } } }
 }
