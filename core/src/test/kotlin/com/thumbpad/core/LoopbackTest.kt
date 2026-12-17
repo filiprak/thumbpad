@@ -18,6 +18,7 @@ import com.thumbpad.core.protocol.Wire
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetSocketAddress
+import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.util.Collections
 import java.util.concurrent.CopyOnWriteArrayList
@@ -191,5 +192,28 @@ class LoopbackTest {
         delay(100) // let the ack arrive
         client.close()
         withTimeout(5_000) { while ("Left up" !in events) delay(20) }
+    }
+
+    @Test
+    fun `server keeps serving after transient receive errors`() = runBlocking {
+        // Windows passes ICMP errors from earlier sends on to receive(): they must not end the server
+        var failures = 3
+        val flaky = ThumbpadServer(pcKey, { "Test PC" }, trust, sink, preferredPort = 0, openSocket = { port ->
+            object : DatagramSocket(InetSocketAddress(port)) {
+                override fun receive(p: DatagramPacket) {
+                    if (failures > 0) { failures--; throw SocketException("WSAENETRESET") }
+                    super.receive(p)
+                }
+            }
+        })
+        flaky.start(scope)
+        val phoneKey = KeyPair.generate()
+        val client = ThumbpadClient(phoneKey, "Phone", pcKey.publicKey, listOf(InetSocketAddress("127.0.0.1", flaky.port)), flaky.startPairing())
+        client.start(scope)
+        withTimeout(5_000) { client.state.first { it is ClientState.Connected } }
+        assertEquals(0, failures)
+        client.move(1f, 1f)
+        withTimeout(5_000) { while ("move" !in events) delay(20) }
+        client.close()
     }
 }

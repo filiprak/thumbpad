@@ -13,11 +13,11 @@ import com.thumbpad.core.protocol.Protocol
 import com.thumbpad.core.protocol.ReliableSender
 import com.thumbpad.core.protocol.TransportSession
 import com.thumbpad.core.protocol.Wire
+import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetSocketAddress
 import java.net.SocketAddress
-import java.net.SocketException
 import java.net.SocketTimeoutException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -190,8 +190,12 @@ class ThumbpadClient(
                 socket.receive(packet)
             } catch (_: SocketTimeoutException) {
                 continue
-            } catch (_: SocketException) {
-                return
+            } catch (_: IOException) {
+                // Closed by close(): done. Anything else is transient (e.g. an ICMP error from
+                // an earlier send, a network change): keep receiving
+                if (socket.isClosed) return
+                Thread.sleep(RECEIVE_RETRY_MS)
+                continue
             }
             val data = packet.data.copyOf(packet.length)
             runCatching {

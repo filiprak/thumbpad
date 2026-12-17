@@ -15,13 +15,13 @@ import com.thumbpad.core.protocol.Protocol
 import com.thumbpad.core.protocol.ReliableReceiver
 import com.thumbpad.core.protocol.TransportSession
 import com.thumbpad.core.protocol.Wire
+import java.io.IOException
 import java.net.BindException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.SocketAddress
-import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
@@ -84,6 +84,8 @@ class ThumbpadServer(
     private val preferredPort: Int = Protocol.DEFAULT_PORT,
     /** Milliseconds for timeouts: monotonic, so a wall-clock change can't stretch the pairing window. */
     private val clock: () -> Long = ::monotonicMillis,
+    /** Opens the UDP socket on a port (0 = any); tests substitute a failing one. */
+    private val openSocket: (Int) -> DatagramSocket = { DatagramSocket(InetSocketAddress(it)) },
 ) {
     private class Peer(
         val session: TransportSession,
@@ -119,9 +121,9 @@ class ThumbpadServer(
     /** Binds the socket (preferred port, else any) and serves until [scope] is cancelled. */
     fun start(scope: CoroutineScope): Job {
         val s = try {
-            DatagramSocket(InetSocketAddress(preferredPort))
+            openSocket(preferredPort)
         } catch (_: BindException) {
-            DatagramSocket(InetSocketAddress(0))
+            openSocket(0)
         }
         s.soTimeout = 500
         socket = s
@@ -135,8 +137,12 @@ class ThumbpadServer(
                     s.receive(packet)
                 } catch (_: SocketTimeoutException) {
                     continue
-                } catch (_: SocketException) {
-                    break
+                } catch (_: IOException) {
+                    // Closed by stop(): done. Anything else is transient (Windows reports ICMP
+                    // errors from earlier sends on receive): keep serving, never die silently
+                    if (s.isClosed) break
+                    delay(RECEIVE_RETRY_MS)
+                    continue
                 }
                 runCatching { handle(packet.data.copyOf(packet.length), packet.socketAddress) }
             }
@@ -300,6 +306,9 @@ class ThumbpadServer(
         runCatching { socket?.send(DatagramPacket(data, data.size, to)) }
     }
 }
+
+/** Pause after a failed receive, so a persistent error can't spin the CPU. */
+internal const val RECEIVE_RETRY_MS = 100L
 
 /** Milliseconds from a monotonic clock (arbitrary origin; only differences mean anything). */
 internal fun monotonicMillis(): Long = System.nanoTime() / 1_000_000
