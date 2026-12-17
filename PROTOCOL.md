@@ -47,7 +47,9 @@ trusted list. Result: mutual authentication and fresh session keys (forward secr
 ephemeral keys). The prologue binds protocol version, packet type and session index.
 
 Handshake replay: the PC rejects a message 1 whose timestamp isn't newer than the last one from
-that phone while a session with it is live. Handshakes are rate-limited (30/s).
+that phone while a session with it is live. Handshakes are rate-limited per source
+address (10/s) and overall (300/s), so one flooding sender can't lock real phones out. (A
+sender forging many source addresses can still use up the overall budget.)
 
 ## Packets (UDP, default port 47474)
 

@@ -3,6 +3,7 @@ package com.thumbpad.core
 import com.thumbpad.core.crypto.IkHandshake
 import com.thumbpad.core.crypto.KeyPair
 import com.thumbpad.core.net.RateLimiter
+import com.thumbpad.core.net.SourceRateLimiter
 import com.thumbpad.core.pairing.PairingOffer
 import com.thumbpad.core.protocol.KeyCode
 import com.thumbpad.core.protocol.Message
@@ -158,6 +159,20 @@ class ProtocolTest {
         assertTrue(limiter.tryAcquire(1_500)) // one token back after half a second
         assertFalse(limiter.tryAcquire(-3_600_000)) // stepped back an hour: no refill, no debt
         assertTrue(limiter.tryAcquire(-3_599_500))
+    }
+
+    @Test
+    fun `a flooding sender doesn't use up other senders' handshakes`() {
+        val limiter = SourceRateLimiter(perSource = 3, total = 10, maxSources = 4)
+        fun from(host: String) = java.net.InetSocketAddress(host, 1234)
+        repeat(100) { limiter.tryAcquire(from("10.0.0.66"), 0) }
+        assertFalse(limiter.tryAcquire(from("10.0.0.66"), 0))
+        assertTrue(limiter.tryAcquire(from("10.0.0.2"), 0)) // the phone still gets through
+        // Many sources together are capped overall
+        val granted = (1..20).count { limiter.tryAcquire(from("10.1.0.$it"), 0) }
+        assertEquals(10 - 3 - 1, granted)
+        limiter.prune(60_000) // quiet sources are forgotten
+        assertTrue(limiter.tryAcquire(from("10.0.0.66"), 60_000))
     }
 
     @Test

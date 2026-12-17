@@ -18,6 +18,7 @@ import com.thumbpad.core.protocol.Wire
 import java.net.BindException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.SocketAddress
 import java.net.SocketException
@@ -93,7 +94,7 @@ class ThumbpadServer(
     private val lastTimestamp = ConcurrentHashMap<String, Long>()
     @Volatile private var pairing: Pairing? = null
     private var socket: DatagramSocket? = null
-    private val limiter = RateLimiter(perSecond = 30)
+    private val limiter = SourceRateLimiter()
 
     private val _connected = MutableStateFlow<Set<String>>(emptySet())
     /** keyIds of phones with a live session. */
@@ -160,7 +161,7 @@ class ThumbpadServer(
         if (packet.isEmpty() || packet.size > Wire.MAX_PACKET) return
         when (packet[0]) {
             Wire.DATA -> handleData(packet, from)
-            Wire.HANDSHAKE_INIT, Wire.PAIR_INIT -> if (limiter.tryAcquire(clock())) handleHandshake(packet, from)
+            Wire.HANDSHAKE_INIT, Wire.PAIR_INIT -> if (limiter.tryAcquire(from, clock())) handleHandshake(packet, from)
         }
     }
 
@@ -252,6 +253,7 @@ class ThumbpadServer(
             val now = clock()
             sessions.values.filter { now - it.lastSeen > Protocol.SESSION_TIMEOUT_MS }.forEach { end(it) }
             pairing?.let { if (now > it.expiresAt) pairing = null }
+            limiter.prune(now)
         }
     }
 
@@ -281,10 +283,45 @@ class ThumbpadServer(
 /** Milliseconds from a monotonic clock (arbitrary origin; only differences mean anything). */
 internal fun monotonicMillis(): Long = System.nanoTime() / 1_000_000
 
-/** Token bucket limiting handshake work (each costs a few X25519 operations). */
+/**
+ * Limits handshake work (each costs a few X25519 operations) per source address, so one noisy
+ * sender can't use up the budget of real phones, and overall, so many senders can't use up the
+ * CPU. A sender forging many source addresses can still exhaust the overall budget; nothing short
+ * of a cookie round trip (proof of the address) prevents that.
+ */
+internal class SourceRateLimiter(
+    private val perSource: Int = 10,
+    total: Int = 300,
+    private val maxSources: Int = 1024,
+) {
+    private val overall = RateLimiter(total)
+    private val sources = HashMap<InetAddress, RateLimiter>()
+
+    @Synchronized
+    fun tryAcquire(from: SocketAddress, now: Long): Boolean {
+        val address = (from as? InetSocketAddress)?.address
+        // Past maxSources (a flood from forged addresses) only the overall limit applies
+        val bucket = address?.let {
+            sources[it] ?: if (sources.size < maxSources) RateLimiter(perSource).also { b -> sources[it] = b } else null
+        }
+        if (bucket != null && !bucket.tryAcquire(now)) return false
+        return overall.tryAcquire(now)
+    }
+
+    /** Forgets sources quiet long enough for their bucket to be full again. */
+    @Synchronized
+    fun prune(now: Long) {
+        sources.values.removeAll { it.isFullAt(now) }
+    }
+}
+
+/** Token bucket: [perSecond] tokens a second, holding at most [perSecond]. */
 internal class RateLimiter(private val perSecond: Int) {
     private var tokens = perSecond.toDouble()
     private var last: Long? = null
+
+    @Synchronized
+    fun isFullAt(now: Long): Boolean = tokens + (now - (last ?: now)).coerceAtLeast(0) * perSecond / 1000.0 >= perSecond
 
     @Synchronized
     fun tryAcquire(now: Long): Boolean {
