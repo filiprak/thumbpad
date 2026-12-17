@@ -29,7 +29,8 @@ class ScreenshotTest {
         PairedPhone("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "Pixel 9", 1765900000000),
         PairedPhone("BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", "Galaxy Tab S9", 1765000000000),
     )
-    private val base = DesktopUi("filip-desktop", 47474, listOf("192.168.1.20"))
+    // Anonymous example data only: these images are published (docs/screenshots, og-image)
+    private val base = DesktopUi("home-pc", 47474, listOf("192.168.1.20"))
 
     @Test
     fun main() = render("main", base.copy(update = UpdateUi.Available(Release(AppVersion(0, 2, 0), emptyList()))), setOf(phones[0].keyId))

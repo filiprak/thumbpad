@@ -18,9 +18,11 @@ import kotlinx.coroutines.runBlocking
  * moving the mouse, and prints a pairing link (open it on the phone, e.g. `adb shell am start -d`).
  *
  *   ./gradlew :core:devServer --args="10.0.2.2"     # address the phone/emulator reaches this PC at
+ *   ./gradlew :core:devServer --args="10.0.2.2 Home PC"   # with the name it shows (screenshots)
  */
 fun main(args: Array<String>) = runBlocking {
     val address = args.firstOrNull() ?: "10.0.2.2"
+    val pcName = args.drop(1).joinToString(" ").ifBlank { "Dev server" }
     val trusted = mutableSetOf<String>()
     val identity = KeyPair.generate()
     val sink = object : InputSink {
@@ -36,11 +38,11 @@ fun main(args: Array<String>) = runBlocking {
         override fun isTrusted(publicKey: ByteArray) = keyId(publicKey) in trusted
         override fun add(publicKey: ByteArray, name: String) { trusted += keyId(publicKey); println("paired: $name") }
     }
-    val server = ThumbpadServer(identity, { "Dev server" }, trust, sink)
+    val server = ThumbpadServer(identity, { pcName }, trust, sink)
     server.start(this)
     launch { server.events.collect { if (it is ServerEvent.Paired) println("event: $it") } }
     launch { server.connected.collect { println("connected: $it") } }
-    val offer = PairingOffer(identity.publicKey, server.startPairing(), server.port, listOf(address), "Dev server")
+    val offer = PairingOffer(identity.publicKey, server.startPairing(), server.port, listOf(address), pcName)
     println("PAIRING_URI ${offer.toUri()}")
     System.out.flush()
 }
