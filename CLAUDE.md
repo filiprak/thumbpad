@@ -174,6 +174,20 @@ keep the feature list, FAQ answers and JSON-LD consistent; new screenshots go in
 `docs/sitemap.xml`. Only claim what the apps do. The page follows `DESIGN.md` colors; check it
 renders on desktop and mobile widths (headless Chrome `--screenshot`).
 
+**Every release** (each commit that bumps `VERSION`) brings README, `docs/` and the screenshots up
+to date in that same commit, even when the change seems minor: reread both against the apps,
+retake the screenshot of every screen that looks different (Android: emulator with fresh app
+data, `adb shell pm clear`, paired with `:core:devServer --args="10.0.2.2 Home PC"`; desktop:
+`ScreenshotTest` output in `desktop/build/screenshots/`), saved as JPEG at the existing sizes
+(540×1200 phone, 520×760 desktop), and regenerate `og-image.png` from the page's hero.
+
+**Anonymous example data only** in README, `docs/`, screenshots and the test data that renders
+them: generic names (`Home PC`, `home-pc`, `Pixel 9`), example private addresses
+(`192.168.1.20`), fake fingerprints. Never real user, host or device names, real IP addresses,
+keys, pairing codes or QR codes, email addresses or tokens. Look at every image before
+committing (a home screen can list a real PC found over mDNS; a status bar can show
+notifications) and save images without metadata (EXIF).
+
 ## Licensing
 
 **GPL-3.0** (`LICENSE`). Dependencies: BouncyCastle (MIT), JNA (Apache-2.0/LGPL), JmDNS,
