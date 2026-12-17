@@ -13,7 +13,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-/** A downloadable file of a release. [sha256] is GitHub's asset digest when it publishes one. */
+/** A downloadable file of a release. [sha256] is its digest (required to download it). */
 data class ReleaseAsset(val name: String, val url: String, val sizeBytes: Long, val sha256: String?)
 
 data class Release(val version: AppVersion, val assets: List<ReleaseAsset>) {
@@ -93,12 +93,16 @@ object Updater {
         }
     }
 
+    private val SHA256_HEX = Regex("[0-9a-fA-F]{64}")
+
     /**
-     * Downloads [asset] into [target], reporting progress in 0..1, and checks its SHA-256 when
-     * GitHub published one (a mismatch deletes the file and throws).
+     * Downloads [asset] into [target], reporting progress in 0..1, and checks its SHA-256 (a
+     * mismatch deletes the file and throws). An asset without a published digest is refused.
      */
     suspend fun download(asset: ReleaseAsset, target: File, userAgent: String, onProgress: (Float) -> Unit): File =
         withContext(Dispatchers.IO) {
+            val expected = asset.sha256?.takeIf { SHA256_HEX.matches(it) }
+                ?: throw IOException("The release has no checksum for ${asset.name}, so it can't be verified")
             target.parentFile?.mkdirs()
             val digest = MessageDigest.getInstance("SHA-256")
             val conn = open(asset.url, userAgent)
@@ -126,8 +130,7 @@ object Updater {
             } finally {
                 conn.disconnect()
             }
-            val expected = asset.sha256
-            if (expected != null && !digest.digest().toHex().equals(expected, ignoreCase = true)) {
+            if (!digest.digest().toHex().equals(expected, ignoreCase = true)) {
                 target.delete()
                 throw IOException("Downloaded file is corrupted (checksum mismatch)")
             }

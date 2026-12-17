@@ -87,10 +87,10 @@ Linux, `shutdown` / `SetSuspendState` on Windows).
 ## Updates
 
 Both apps download from the repository's GitHub "latest" release over HTTPS and check the
-asset's SHA-256 digest. They read the release (version and digests) from its `release.json`
-asset, which CI writes in the format of GitHub's API and which the download CDN serves without
-the API's rate limit, else from the API itself. Android additionally refuses an APK not signed
-with the installed app's key.
+asset's SHA-256 digest; an asset without one is refused. They read the release (version and
+digests) from its `release.json` asset, which CI writes in the format of GitHub's API and which
+the download CDN serves without the API's rate limit, else from the API itself. Android
+additionally refuses an APK not signed with the installed app's key.
 
 ## Out of scope
 

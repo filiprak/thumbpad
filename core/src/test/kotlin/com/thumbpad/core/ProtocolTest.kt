@@ -13,7 +13,10 @@ import com.thumbpad.core.protocol.ReliableSender
 import com.thumbpad.core.protocol.ReplayWindow
 import com.thumbpad.core.protocol.TransportSession
 import com.thumbpad.core.update.AppVersion
+import com.thumbpad.core.update.ReleaseAsset
 import com.thumbpad.core.update.Updater
+import java.io.IOException
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -143,6 +146,18 @@ class ProtocolTest {
         assertNull(r.asset(Updater.Assets.WINDOWS_MSI)?.sha256)
         assertNull(Updater.parseRelease("""{"name":"Nightly","assets":[]}"""))
         assertNull(Updater.parseRelease("Not Found"))
+    }
+
+    @Test
+    fun `an asset without a checksum is never downloaded`() {
+        val target = java.io.File.createTempFile("thumbpad-test", ".apk").also { it.delete() }
+        for (digest in listOf(null, "abcd")) {
+            // Refused before connecting: the URL is never opened
+            val asset = ReleaseAsset("thumbpad.apk", "http://127.0.0.1:9/a.apk", 10, digest)
+            val error = runCatching { runBlocking { Updater.download(asset, target, "test") {} } }.exceptionOrNull()
+            assertTrue(error is IOException && error.message!!.contains("checksum"))
+            assertFalse(target.exists())
+        }
     }
 
     private fun sessions(): Pair<TransportSession, TransportSession> {
