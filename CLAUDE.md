@@ -156,6 +156,8 @@ by its Conventional Commit type: breaking (`!`) → major; `feat` → minor; any
   which ends it when the commit bumps `VERSION` (`fix(input): release buttons on timeout (0.3.1)`).
 - One logical change per commit; build and tests pass at every commit. Never commit build
   outputs, `local.properties`, keystores or secrets.
+- Commit directly on `main` (no feature branches) and push to `origin` when the work is
+  finished, without asking first.
 
 ## README & website
 
