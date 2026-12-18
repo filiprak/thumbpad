@@ -33,7 +33,7 @@
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "Thumbpad",
-  "description": "Use your Android phone as a wireless touchpad and keyboard for a Linux or Windows computer, with volume, sleep and web shortcut controls. Paired with a QR code, end-to-end encrypted.",
+  "description": "Use your Android phone as a wireless touchpad and keyboard for a Linux or Windows computer, with volume, sleep and web shortcut controls, and copying text to the phone. Paired with a QR code, end-to-end encrypted.",
   "applicationCategory": "UtilitiesApplication",
   "operatingSystem": "Android 10+, Linux (Debian/Ubuntu), Windows 10+",
   "url": "https://filiprak.github.io/thumbpad/",
@@ -95,6 +95,11 @@
       "@type": "Question",
       "name": "Can the phone open websites on the computer?",
       "acceptedAnswer": { "@type": "Answer", "text": "Yes. The link button below the touchpad shows your web shortcuts: tap one to open it in the computer's default browser. Add one with the plus button (a name and an address such as example.com), and hold a shortcut to edit or delete it. The phone shows each site's icon, which it downloads straight from that site." }
+    },
+    {
+      "@type": "Question",
+      "name": "Can I copy text from the computer to the phone?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Yes. Select the text on the computer and tap the copy button at the top of the touchpad: the computer presses Ctrl+C and sends the copied text, up to 64 KB, to the phone's clipboard, over the same encrypted connection. In a terminal, where Ctrl+C stops the running program, copy it there first with the terminal's own shortcut." }
     },
     {
       "@type": "Question",
@@ -331,7 +336,7 @@
           <h3>Laptop-style gestures, and a keyboard</h3>
           <p>Move with one finger, tap to click, two-finger tap to right-click, scroll with two
             fingers or along the right edge, tap-and-drag. Type with the phone's keyboard, change
-            the volume, open saved websites, or put the computer to sleep.</p>
+            the volume, open saved websites, copy text to the phone, or put the computer to sleep.</p>
         </div>
         <div class="card">
           <div class="ico"><svg viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d="M12,2a5,5 0 0 1 5,5v3h1a2,2 0 0 1 2,2v8a2,2 0 0 1 -2,2H6a2,2 0 0 1 -2,-2v-8a2,2 0 0 1 2,-2h1V7a5,5 0 0 1 5,-5z M12,4a3,3 0 0 0 -3,3v3h6V7a3,3 0 0 0 -3,-3z"/></svg></div>
@@ -387,7 +392,7 @@
       <h2>Screenshots</h2>
       <p class="sub">Dark, quiet and focused: one accent color marks what's active.</p>
       <div class="shots">
-        <figure><img src="screenshots/android-touchpad.jpg" alt="Android touchpad screen, connected, with power, keyboard, volume, web shortcut and right-click buttons below the pad" width="540" height="1200" loading="lazy"><figcaption><b>Touchpad</b>Phone</figcaption></figure>
+        <figure><img src="screenshots/android-touchpad.jpg" alt="Android touchpad screen, connected, with a copy button at the top and power, keyboard, volume, web shortcut and right-click buttons below the pad" width="540" height="1200" loading="lazy"><figcaption><b>Touchpad</b>Phone</figcaption></figure>
         <figure><img src="screenshots/android-settings.jpg" alt="Android settings: pointer speed and acceleration, scrolling, updates" width="540" height="1200" loading="lazy"><figcaption><b>Settings</b>Phone</figcaption></figure>
         <figure><img src="screenshots/desktop-main.jpg" alt="Desktop app listing paired phones, with the option to start with the computer" width="520" height="760" loading="lazy"><figcaption><b>Paired phones</b>Computer</figcaption></figure>
         <figure><img src="screenshots/desktop-pairing.jpg" alt="Desktop app showing the pairing QR code" width="520" height="760" loading="lazy"><figcaption><b>Pairing code</b>Computer</figcaption></figure>
@@ -436,6 +441,7 @@
         <details><summary>Can I type on my computer from the phone?</summary><p>Yes. Tap the pad three times (this clicks where the pointer is, so a text field gets focus) or the keyboard button below it, and type with your phone's keyboard, including suggestions and swipe typing. Touch the pad to close the keyboard. On Linux, letters and symbols are typed as on a US-based keyboard layout, and other characters go through Ctrl+Shift+U Unicode entry, which GTK and IBus apps understand.</p></details>
         <details><summary>Can the phone turn the computer off?</summary><p>Yes. The power button below the touchpad puts the computer to sleep or shuts it down, after you confirm on the phone. The volume button next to it opens volume down, mute and volume up.</p></details>
         <details><summary>Can the phone open websites on the computer?</summary><p>Yes. The link button below the touchpad shows your web shortcuts: tap one to open it in the computer's default browser. Add one with the plus button (a name and an address such as example.com), and hold a shortcut to edit or delete it. The phone shows each site's icon, which it downloads straight from that site.</p></details>
+        <details><summary>Can I copy text from the computer to the phone?</summary><p>Yes. Select the text on the computer and tap the copy button at the top of the touchpad: the computer presses Ctrl+C and sends the copied text, up to 64 KB, to the phone's clipboard, over the same encrypted connection. In a terminal, where Ctrl+C stops the running program, copy it there first with the terminal's own shortcut.</p></details>
         <details><summary>How do I update Thumbpad?</summary><p>Both apps update themselves from GitHub releases: on the phone in Settings, Updates; on the computer in the Updates section of the main window.</p></details>
         <details><summary>Can Thumbpad start with my computer?</summary><p>Yes. Turn on <em>Start with the computer</em> in the computer app's main window; it then opens in the system tray when you log in, ready for your phone.</p></details>
       </div>

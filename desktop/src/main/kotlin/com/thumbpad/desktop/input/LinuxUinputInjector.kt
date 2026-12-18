@@ -96,6 +96,8 @@ class LinuxUinputInjector : InputInjector {
 
     override fun key(key: KeyCode) = press(listOf(LinuxKeymap.code(key)))
 
+    override fun copy() = press(listOf(LinuxKeymap.KEY_LEFTCTRL, LinuxKeymap.KEY_C))
+
     override fun text(text: String) {
         for (keys in LinuxKeymap.strokes(text)) {
             press(keys)

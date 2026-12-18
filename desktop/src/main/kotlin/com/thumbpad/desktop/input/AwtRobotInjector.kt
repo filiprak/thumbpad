@@ -70,6 +70,12 @@ class AwtRobotInjector : InputInjector {
         }
     }
 
+    override fun copy() {
+        robot.keyPress(KeyEvent.VK_CONTROL)
+        tap(KeyEvent.VK_C)
+        robot.keyRelease(KeyEvent.VK_CONTROL)
+    }
+
     private fun tap(vk: Int, shift: Boolean = false) {
         if (shift) robot.keyPress(KeyEvent.VK_SHIFT)
         robot.keyPress(vk)

@@ -1,6 +1,9 @@
 package com.thumbpad.android.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
@@ -86,6 +89,7 @@ import com.thumbpad.core.net.ClientState
 import com.thumbpad.core.protocol.KeyCode
 import com.thumbpad.core.protocol.MouseButton
 import com.thumbpad.core.protocol.PowerAction
+import com.thumbpad.core.protocol.Protocol
 import com.thumbpad.core.protocol.WebUrl
 import com.thumbpad.ui.components.AppDialog
 import com.thumbpad.ui.components.Banner
@@ -169,6 +173,23 @@ fun TouchpadScreen(vm: AppViewModel, screen: Screen.Touchpad, onScanAgain: () ->
         }
     }
     val shortcuts by vm.shortcuts.collectAsStateWithLifecycle()
+    // Text copied on the PC goes on the phone's clipboard. Android 13+ confirms that itself.
+    LaunchedEffect(vm) {
+        vm.copied.collect { copied ->
+            val pc = vm.session.value?.pcName ?: "the computer"
+            if (copied.text.isEmpty()) {
+                notice = "Nothing selected on $pc"
+                return@collect
+            }
+            val clipboard = context.getSystemService(ClipboardManager::class.java)
+            clipboard.setPrimaryClip(ClipData.newPlainText("Thumbpad", copied.text))
+            notice = when {
+                copied.truncated -> "Copied the first ${Protocol.MAX_CLIP_BYTES / 1024} KB from $pc"
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU -> "Copied from $pc"
+                else -> null
+            }
+        }
+    }
     val icons by vm.icons.collectAsStateWithLifecycle()
 
     val state = session?.state
@@ -182,6 +203,10 @@ fun TouchpadScreen(vm: AppViewModel, screen: Screen.Touchpad, onScanAgain: () ->
                 onBack = vm::back,
                 subtitle = if (screen.pairing != null) "Pairing…" else null,
             ) {
+                IconAction(
+                    ThumbpadIcons.Copy, "Copy the selected text from the computer", vm::copyFromPc,
+                    tint = ThumbpadTheme.colors.textSecondary, enabled = connected,
+                )
                 when (state) {
                     is ClientState.Connected -> StatusPill("Connected", Tone.Active)
                     is ClientState.Failed -> StatusPill(if (state.reason == ClientState.Reason.PairingFailed) "Not paired" else "Can't reach", Tone.Error)

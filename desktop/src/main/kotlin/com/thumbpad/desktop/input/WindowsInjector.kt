@@ -60,6 +60,10 @@ class WindowsInjector : InputInjector {
         sendKeys(listOf(KeyStroke(vk, 0, flags), KeyStroke(vk, 0, flags or KEYEVENTF_KEYUP)))
     }
 
+    override fun copy() {
+        sendKeys(listOf(KeyStroke(VK_CONTROL, 0, 0), KeyStroke(VK_C, 0, 0), KeyStroke(VK_C, 0, KEYEVENTF_KEYUP), KeyStroke(VK_CONTROL, 0, KEYEVENTF_KEYUP)))
+    }
+
     override fun text(text: String) {
         val strokes = ArrayList<KeyStroke>()
         fun tap(vk: Int) { strokes += KeyStroke(vk, 0, 0); strokes += KeyStroke(vk, 0, KEYEVENTF_KEYUP) }
@@ -126,5 +130,7 @@ class WindowsInjector : InputInjector {
         const val KEYEVENTF_EXTENDEDKEY = 0x0001
         const val KEYEVENTF_KEYUP = 0x0002
         const val KEYEVENTF_UNICODE = 0x0004
+        const val VK_CONTROL = 0x11
+        const val VK_C = 0x43
     }
 }

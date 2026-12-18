@@ -13,6 +13,7 @@ import com.thumbpad.core.protocol.MouseButton
 import com.thumbpad.core.protocol.PowerAction
 import com.thumbpad.core.protocol.Protocol
 import com.thumbpad.core.protocol.ReliableReceiver
+import com.thumbpad.core.protocol.ReliableSender
 import com.thumbpad.core.protocol.WebUrl
 import com.thumbpad.core.protocol.TransportSession
 import com.thumbpad.core.protocol.Wire
@@ -50,6 +51,11 @@ interface InputSink {
     fun power(action: PowerAction)
     /** Opens [url] (an http(s) address, checked by [WebUrl.isAllowed]) in the default browser. */
     fun openUrl(url: String)
+    /**
+     * Copies the selection (Ctrl+C) and calls [reply], from any thread, with the clipboard's
+     * text (null if it holds none). Asked for by the phone, which gets the text.
+     */
+    fun copySelection(reply: (String?) -> Unit)
 }
 
 /** The PC's list of paired phones, by static public key. */
@@ -98,6 +104,8 @@ class ThumbpadServer(
     ) {
         val keyId = keyId(publicKey)
         val receiver = ReliableReceiver()
+        /** The PC's own reliable messages to this phone (clipboard text). */
+        val sender = ReliableSender()
         val pressed = HashSet<MouseButton>()
     }
 
@@ -133,6 +141,7 @@ class ThumbpadServer(
         port = s.localPort
         val job = scope.launch(Dispatchers.IO) {
             launch { expireLoop() }
+            launch { resendLoop() }
             val buf = ByteArray(2048)
             while (isActive) {
                 val packet = DatagramPacket(buf, buf.size)
@@ -259,9 +268,11 @@ class ThumbpadServer(
                 end(peer)
                 return
             }
-            is Message.Ack, is Message.Pong -> Unit
+            is Message.Ack -> peer.sender.onAck(m.seq)
+            is Message.Pong -> Unit
         }
         if (reliableSeen) peer.receiver.ack()?.let { replies += Message.Ack(it) }
+        replies += peer.sender.due(clock())
         if (replies.isNotEmpty()) send(peer.session.seal(Message.encode(replies)), from)
     }
 
@@ -275,6 +286,29 @@ class ThumbpadServer(
             is Message.Text -> sink.text(m.text)
             is Message.Power -> PowerAction.of(m.code)?.let(sink::power)
             is Message.OpenUrl -> if (WebUrl.isAllowed(m.url)) sink.openUrl(m.url)
+            is Message.CopyRequest -> sink.copySelection { text -> sendClip(peer, text) }
+            is Message.Clip -> Unit // only the PC sends these
+        }
+    }
+
+    /** Queues [text] for [peer] as [Message.Clip]s (dropped if its session has ended). */
+    private fun sendClip(peer: Peer, text: String?) {
+        if (sessions[peer.session.localIndex] !== peer) return
+        val (pieces, truncated) = Message.clipPieces(text)
+        pieces.forEachIndexed { i, piece -> peer.sender.enqueue { Message.Clip(it, piece, i == pieces.lastIndex, truncated) } }
+        flush(peer)
+    }
+
+    /** Sends [peer]'s reliable messages that are due (first send or resend). */
+    private fun flush(peer: Peer) {
+        val due = peer.sender.due(clock())
+        if (due.isNotEmpty()) send(peer.session.seal(Message.encode(due)), peer.endpoint)
+    }
+
+    private suspend fun resendLoop() {
+        while (true) {
+            delay(Protocol.RESEND_MS)
+            sessions.values.forEach { if (it.sender.hasPending()) runCatching { flush(it) } }
         }
     }
 

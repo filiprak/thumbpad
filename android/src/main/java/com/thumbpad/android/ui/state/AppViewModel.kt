@@ -15,6 +15,7 @@ import com.thumbpad.core.crypto.fromBase64Url
 import com.thumbpad.core.crypto.keyId
 import com.thumbpad.core.crypto.toBase64Url
 import com.thumbpad.core.net.ClientState
+import com.thumbpad.core.net.CopiedText
 import com.thumbpad.core.net.ThumbpadClient
 import com.thumbpad.core.pairing.PairingOffer
 import com.thumbpad.core.protocol.WebUrl
@@ -23,7 +24,9 @@ import java.net.InetSocketAddress
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -116,6 +119,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _session = MutableStateFlow<Session?>(null)
     val session: StateFlow<Session?> = _session.asStateFlow()
 
+    private val _copied = MutableSharedFlow<CopiedText>(extraBufferCapacity = 4)
+    /** Text the connected PC sent after [copyFromPc]. */
+    val copied: SharedFlow<CopiedText> = _copied
+
+    /** Asks the connected PC for its selected text (arrives on [copied]). */
+    fun copyFromPc() {
+        client?.copyFromPc()
+    }
+
     /** The client the touchpad sends to (null while there is none). */
     val activeClient: ThumbpadClient? get() = client
 
@@ -160,6 +172,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     _session.value = Session(target.keyId, (state as? ClientState.Connected)?.pcName ?: name, state)
                 }
             },
+            viewModelScope.launch { c.copied.collect { _copied.emit(it) } },
             // PCs found (or re-found on a new address) after the screen opened
             viewModelScope.launch {
                 discovery.found.collect {

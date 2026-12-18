@@ -12,6 +12,8 @@ interface InputInjector : AutoCloseable {
     fun key(key: KeyCode)
     /** Types [text]; "\n" is Enter. */
     fun text(text: String)
+    /** Presses Ctrl+C (copies the selection in the focused app). */
+    fun copy()
 
     override fun close() {}
 
@@ -42,6 +44,7 @@ class Unavailable(val reason: String) : InputInjector {
     override fun button(button: MouseButton, down: Boolean) {}
     override fun key(key: KeyCode) {}
     override fun text(text: String) {}
+    override fun copy() {}
 }
 
 /**

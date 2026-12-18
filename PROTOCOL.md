@@ -71,7 +71,7 @@ DATA            0x04 | receiver index u32 | counter u64 | ChaCha20-Poly1305(payl
 DATA: nonce = counter, associated data = the 13-byte header. The receiver drops anything that
 fails authentication, isn't for a live session, or repeats a counter (64-packet sliding window).
 
-Payload = messages back to back (protocol version 3):
+Payload = messages back to back (protocol version 4):
 
 ```
 Move    0x01 | dx f32 | dy f32              best effort, PC pixels
@@ -84,9 +84,14 @@ Key     0x08 | seq u32 | key u8             reliable: tap a key (editing keys, a
 Text    0x09 | seq u32 | len u8 | UTF-8     reliable: typed text, at most 64 bytes
 Power   0x0A | seq u32 | action u8          reliable: 1 = shut down, 2 = sleep
 OpenUrl 0x0B | seq u32 | len u16 | UTF-8    reliable: web address, at most 800 bytes
+CopyReq 0x0C | seq u32                      reliable: copy the selection, send it back
+Clip    0x0D | seq u32 | flags u8 | len u16 | UTF-8
+                                            reliable, PC → phone: clipboard text, at most
+                                            800 bytes a piece; flags 1 = last piece,
+                                            2 = cut at 64 KiB
 ```
 
-Reliable messages (`Button`, `Key`, `Text`, `Power`, `OpenUrl`) share one sequence: resent every 40 ms
+Reliable messages from the phone (`Button`, `Key`, `Text`, `Power`, `OpenUrl`, `CopyReq`) share one sequence: resent every 40 ms
 until `Ack(seq)`, applied exactly once and in order; a packet carries at most 900 bytes of them
 (longer text is split). An unknown key or action code is acknowledged and skipped. The PC ends a
 session after 6 s of silence or on `Bye`, releasing any button that session holds. Removing a
@@ -95,6 +100,17 @@ phone on the PC ends its session at once.
 `Power` is only sent after the user confirms it on the phone. It grants nothing a paired phone
 couldn't already do with the pointer: the PC runs it as the logged-in user (systemd-logind on
 Linux, `shutdown` / `SetSuspendState` on Windows).
+
+The PC's own reliable messages (`Clip`) have their own sequence, resent and acknowledged the
+same way in the other direction (an `Ack` always refers to the receiver's own sequence); each
+new session starts both sequences at zero.
+
+`CopyReq` makes the PC press Ctrl+C (copying the selection in the focused app), read the text
+on its clipboard (on Wayland with `wl-paste`, else through AWT) and send it back as `Clip`
+pieces, up to 64 KiB; the phone puts it on its own clipboard. The PC sends clipboard text only
+in answer to a request and only inside the encrypted session. This does let a paired phone
+read what is on the PC's clipboard (a password just copied there, too): that is part of what
+pairing a phone grants, and the PC shows a notice each time.
 
 `OpenUrl` opens a web address the user saved as a shortcut on the phone in the PC's default
 browser (`xdg-open` on Linux, the shell on Windows, never through a command shell). Both sides

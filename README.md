@@ -6,8 +6,8 @@
 
 Use your **Android phone as a wireless touchpad** for your **Linux or Windows** computer. Pair
 once by scanning a QR code; after that the phone finds the computer on the network by itself.
-Type on it with the phone's keyboard, change its volume, open your saved websites in its browser
-or put it to sleep. Everything is end-to-end encrypted, so nobody else on the same network can move your mouse.
+Type on it with the phone's keyboard, change its volume, open your saved websites in its browser,
+copy its selected text to the phone or put it to sleep. Everything is end-to-end encrypted, so nobody else on the same network can move your mouse.
 
 <p align="center">
   <img src="docs/screenshots/android-touchpad.jpg" width="200" alt="Android touchpad, connected">
@@ -30,6 +30,11 @@ or put it to sleep. Everything is end-to-end encrypted, so nobody else on the sa
 - **Web shortcuts:** save websites on the phone (name and address) and tap one to open it in the
   computer's default browser. They show as a grid with each site's icon, fetched by the phone
   straight from the site; hold one to edit or delete it. Only `http`/`https` addresses are opened.
+- **Copy to the phone:** select text on the computer and tap the copy button at the top of the
+  touchpad: the computer presses Ctrl+C and sends the copied text (up to 64 KB) to the phone's
+  clipboard. In a terminal, where Ctrl+C stops the running program, copy with the terminal's own
+  shortcut instead. On Wayland the computer reads its clipboard with `wl-paste` (the `.deb`
+  recommends `wl-clipboard`).
 - **Pairing:** the computer shows a QR code (valid 2 minutes, single use); scan it in the app,
   or with the phone's camera app (Thumbpad opens and asks you to confirm the computer's name and key).
 - **Discovery:** the computer announces itself over mDNS (`_thumbpad._udp`); the QR code also

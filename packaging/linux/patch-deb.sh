@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Adds what jpackage can't to the Thumbpad .deb: the udev rule giving the logged-in user access
-# to /dev/uinput (needed to move the mouse, also on Wayland), loading uinput at boot, and
-# maintainer scripts that apply/remove the rule.
+# to /dev/uinput (needed to move the mouse, also on Wayland), loading uinput at boot, maintainer
+# scripts that apply/remove the rule, and a recommended wl-clipboard (reading the clipboard on
+# Wayland, for copying to the phone).
 #
 #   packaging/linux/patch-deb.sh <input.deb> <output.deb>
 set -euo pipefail
@@ -14,6 +15,7 @@ trap 'rm -rf "$WORK"' EXIT
 dpkg-deb -R "$IN" "$WORK/pkg"
 install -Dm644 "$HERE/60-thumbpad-uinput.rules" "$WORK/pkg/usr/lib/udev/rules.d/60-thumbpad-uinput.rules"
 install -Dm644 /dev/stdin "$WORK/pkg/usr/lib/modules-load.d/thumbpad.conf" <<<"uinput"
+grep -q '^Recommends:' "$WORK/pkg/DEBIAN/control" || sed -i '/^Depends:/a Recommends: wl-clipboard' "$WORK/pkg/DEBIAN/control"
 
 append() { # script, body
   local f="$WORK/pkg/DEBIAN/$1"

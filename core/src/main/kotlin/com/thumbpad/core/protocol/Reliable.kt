@@ -1,6 +1,9 @@
 package com.thumbpad.core.protocol
 
-/** Phone side: numbers reliable events (buttons, keys, text, power, links) and keeps them until acked. */
+/**
+ * Numbers reliable events and keeps them until acked: the phone's (buttons, keys, text, power,
+ * links, copy requests) and the PC's (clipboard text).
+ */
 class ReliableSender {
     private class Pending(val message: Message.Reliable, var lastSentAt: Long)
 
@@ -47,7 +50,7 @@ class ReliableSender {
     }
 }
 
-/** PC side: applies each reliable event exactly once, in order. */
+/** Applies each reliable event exactly once, in order (the PC's from the phone, and back). */
 class ReliableReceiver {
     private var nextExpected = 0
 

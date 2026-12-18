@@ -23,6 +23,7 @@ import com.thumbpad.desktop.net.MdnsAdvertiser
 import com.thumbpad.desktop.store.DesktopStore
 import com.thumbpad.desktop.system.Autostart
 import com.thumbpad.desktop.system.Browser
+import com.thumbpad.desktop.system.Clipboard
 import com.thumbpad.desktop.system.PowerControl
 import com.thumbpad.desktop.update.DesktopUpdater
 import com.thumbpad.ui.components.QrMatrix
@@ -81,6 +82,7 @@ class DesktopController(private val store: DesktopStore = DesktopStore()) : Auto
         override fun text(text: String) = injector.text(text)
         override fun power(action: PowerAction) = runPower(action)
         override fun openUrl(url: String) = openInBrowser(url)
+        override fun copySelection(reply: (String?) -> Unit) = copyToPhone(reply)
     }
 
     private val server = ThumbpadServer(store.identity, { pcName }, store, sink)
@@ -214,6 +216,18 @@ class DesktopController(private val store: DesktopStore = DesktopStore()) : Auto
         }
     }
 
+    // --- Copy (a phone asked for the selected text) -------------------------------------------
+
+    private fun copyToPhone(reply: (String?) -> Unit) {
+        scope.launch(Dispatchers.IO) {
+            runCatching { injector.copy() }
+            delay(COPY_SETTLE_MS) // the focused app puts the selection on the clipboard
+            val text = Clipboard.readText()
+            reply(text)
+            showNotice(if (text != null) "Sent the copied text to the phone" else "Nothing to copy: select some text first")
+        }
+    }
+
     // --- Updates -------------------------------------------------------------------------------
 
     fun checkForUpdates(quiet: Boolean = false) {
@@ -272,3 +286,6 @@ class DesktopController(private val store: DesktopStore = DesktopStore()) : Auto
         return QrMatrix(List(bits.height) { y -> BooleanArray(bits.width) { x -> bits.get(x, y) } })
     }
 }
+
+/** How long the focused app gets to put the selection on the clipboard after Ctrl+C. */
+private const val COPY_SETTLE_MS = 300L

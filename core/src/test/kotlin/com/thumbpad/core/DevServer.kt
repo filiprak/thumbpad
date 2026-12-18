@@ -34,6 +34,10 @@ fun main(args: Array<String>) = runBlocking {
         override fun text(text: String) = println("text \"$text\"")
         override fun power(action: PowerAction) = println("power $action")
         override fun openUrl(url: String) = println("open $url")
+        override fun copySelection(reply: (String?) -> Unit) {
+            println("copy")
+            reply("Text copied on the dev server")
+        }
     }
     val trust = object : TrustStore {
         override fun isTrusted(publicKey: ByteArray) = keyId(publicKey) in trusted

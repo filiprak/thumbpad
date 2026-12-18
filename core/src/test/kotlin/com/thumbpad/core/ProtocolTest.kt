@@ -52,6 +52,7 @@ class ProtocolTest {
             Message.Ack(7), Message.Ping(3), Message.Pong(3), Message.Bye,
             Message.Key(8, KeyCode.Backspace.code), Message.Text(9, "Zażółć 👍\n"), Message.Power(10, PowerAction.Sleep.code),
             Message.OpenUrl(11, "https://example.com/zażółć?q=1#top"),
+            Message.CopyRequest(12), Message.Clip(13, "Zażółć 👍", last = false), Message.Clip(14, "", last = true, truncated = true),
         )
         val bytes = Message.encode(msgs)
         assertEquals(msgs, Message.decode(bytes))
@@ -185,6 +186,22 @@ class ProtocolTest {
         assertEquals("Office PC", DeviceName.clean("  Office\n\t\u0000PC\u2028 "))
         assertEquals("Zażółć 👨\u200D👩\u200D👧 PC", DeviceName.clean("Zażółć 👨\u200D👩\u200D👧\u200B PC"))
         assertEquals("\uFFFD", HandshakePayload.parseInit(HandshakePayload.init(1, "x").also { it[it.size - 1] = 0xFF.toByte() }).second)
+    }
+
+    @Test
+    fun `clipboard text is split into pieces and cut at the limit`() {
+        assertEquals(listOf("") to false, Message.clipPieces(null))
+        assertEquals(listOf("") to false, Message.clipPieces(""))
+        val text = "ż".repeat(1000) // 2000 bytes
+        val (pieces, truncated) = Message.clipPieces(text)
+        assertFalse(truncated)
+        assertEquals(text, pieces.joinToString(""))
+        assertTrue(pieces.all { it.toByteArray().size <= Protocol.MAX_CLIP_PIECE_BYTES })
+        val (cut, wasCut) = Message.clipPieces("a".repeat(Protocol.MAX_CLIP_BYTES + 1))
+        assertTrue(wasCut)
+        assertTrue(cut.sumOf { it.length } <= Protocol.MAX_CLIP_BYTES)
+        // Every piece fits one packet's reliable budget
+        assertTrue(Message.encodedSize(Message.Clip(1, cut.first(), false)) <= Protocol.MAX_RELIABLE_BYTES)
     }
 
     @Test

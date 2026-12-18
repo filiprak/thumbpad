@@ -10,6 +10,7 @@ import com.thumbpad.core.protocol.Message
 import com.thumbpad.core.protocol.MouseButton
 import com.thumbpad.core.protocol.PowerAction
 import com.thumbpad.core.protocol.Protocol
+import com.thumbpad.core.protocol.ReliableReceiver
 import com.thumbpad.core.protocol.ReliableSender
 import com.thumbpad.core.protocol.WebUrl
 import com.thumbpad.core.protocol.TransportSession
@@ -25,12 +26,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+
+/** Clipboard text from the PC; [truncated]: it was cut at [Protocol.MAX_CLIP_BYTES]. */
+data class CopiedText(val text: String, val truncated: Boolean)
 
 sealed interface ClientState {
     /** Handshaking (first time, or again after the PC went quiet). */
@@ -79,6 +85,12 @@ class ThumbpadClient(
 
     private val socket = DatagramSocket().apply { soTimeout = 200 }
     private val reliable = ReliableSender()
+    /** The PC's reliable messages (clipboard text); a new one per session. */
+    @Volatile private var incoming = ReliableReceiver()
+    private val clip = StringBuilder()
+    private val _copied = MutableSharedFlow<CopiedText>(extraBufferCapacity = 4)
+    /** Text the PC sent after [copyFromPc] (empty: it had none). */
+    val copied: SharedFlow<CopiedText> = _copied
     private val outbox = Channel<Message>(Channel.UNLIMITED)
     private val connectedSignal = Channel<Unit>(Channel.CONFLATED)
 
@@ -128,6 +140,9 @@ class ThumbpadClient(
 
     /** Asks the PC to shut down or sleep; the user must have confirmed it. */
     fun power(action: PowerAction) = sendReliable { Message.Power(it, action.code) }
+
+    /** Asks the PC to copy its selection and send the clipboard's text back (see [copied]). */
+    fun copyFromPc() = sendReliable { Message.CopyRequest(it) }
 
     /** Opens [url] in the PC's browser; it must pass [WebUrl.isAllowed] (see [WebUrl.normalize]). */
     fun openUrl(url: String) {
@@ -226,6 +241,8 @@ class ThumbpadClient(
         val (remoteIndex, pcName) = HandshakePayload.parseResponse(payload)
         pending = null
         reliable.reset()
+        incoming = ReliableReceiver()
+        synchronized(clip) { clip.clear() }
         session = TransportSession(p.index, remoteIndex, keys)
         endpoint = from
         lastHeard = clock()
@@ -241,7 +258,26 @@ class ThumbpadClient(
         val s = session ?: return
         val payload = s.open(data) ?: return
         lastHeard = clock()
-        for (m in Message.decode(payload)) if (m is Message.Ack) reliable.onAck(m.seq)
+        var reliableSeen = false
+        for (m in Message.decode(payload)) when (m) {
+            is Message.Ack -> reliable.onAck(m.seq)
+            is Message.Reliable -> {
+                reliableSeen = true
+                if (incoming.accept(m.seq) && m is Message.Clip) onClip(m)
+            }
+            else -> Unit
+        }
+        // Acknowledged at once (not with the next batch), so the PC stops resending
+        if (reliableSeen) incoming.ack()?.let { send(s.seal(Message.encode(listOf(Message.Ack(it))))) }
+    }
+
+    private fun onClip(m: Message.Clip) {
+        val text = synchronized(clip) {
+            clip.append(m.text)
+            if (!m.last) return
+            clip.toString().also { clip.clear() }
+        }
+        _copied.tryEmit(CopiedText(text, m.truncated))
     }
 
     private suspend fun sendLoop() {

@@ -2,6 +2,7 @@ package com.thumbpad.core
 
 import com.thumbpad.core.crypto.KeyPair
 import com.thumbpad.core.net.ClientState
+import com.thumbpad.core.net.CopiedText
 import com.thumbpad.core.net.InputSink
 import com.thumbpad.core.net.ThumbpadClient
 import com.thumbpad.core.net.ThumbpadServer
@@ -23,6 +24,8 @@ import java.net.SocketTimeoutException
 import java.util.Collections
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -39,6 +42,7 @@ import org.junit.Test
 /** Phone and PC talking over real UDP sockets on localhost. */
 class LoopbackTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile private var clipboard: String? = null
     private val events = CopyOnWriteArrayList<String>() // read while the server thread appends
     private val trusted = Collections.synchronizedSet(mutableSetOf<String>())
 
@@ -50,6 +54,7 @@ class LoopbackTest {
         override fun text(text: String) { events += "text $text" }
         override fun power(action: PowerAction) { events += "power $action" }
         override fun openUrl(url: String) { events += "url $url" }
+        override fun copySelection(reply: (String?) -> Unit) { events += "copy"; reply(clipboard) }
     }
     private val handshakes = Collections.synchronizedMap(mutableMapOf<String, Long>())
     private val trust = object : TrustStore {
@@ -93,6 +98,17 @@ class LoopbackTest {
         pairing.openUrl("https://example.com/")
         withTimeout(5_000) { while (events.none { it.startsWith("url") }) delay(20) }
         assertEquals("url https://example.com/", events.last { it.startsWith("url") })
+
+        // Copying: the PC's clipboard comes back in pieces, reassembled once
+        clipboard = "Zażółć 👍 ".repeat(500)
+        val copied = async(start = CoroutineStart.UNDISPATCHED) { pairing.copied.first() }
+        pairing.copyFromPc()
+        assertEquals(CopiedText(clipboard!!, truncated = false), withTimeout(5_000) { copied.await() })
+        clipboard = null
+        val nothing = async(start = CoroutineStart.UNDISPATCHED) { pairing.copied.first() }
+        pairing.copyFromPc()
+        assertEquals(CopiedText("", truncated = false), withTimeout(5_000) { nothing.await() })
+        assertEquals(2, events.count { it == "copy" })
         val typed = events.filter { it.startsWith("text") || it.startsWith("key") || it.startsWith("power") }
         assertEquals("text Hi", typed.first())
         assertEquals("key Enter", typed[1])

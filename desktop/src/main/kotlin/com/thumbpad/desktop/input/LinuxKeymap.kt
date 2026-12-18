@@ -29,6 +29,7 @@ internal object LinuxKeymap {
     const val KEY_VOLUMEDOWN = 114
     const val KEY_VOLUMEUP = 115
     const val KEY_U = 22
+    const val KEY_C = 46
 
     /** A key press: [code] with or without Shift. */
     data class Stroke(val code: Int, val shift: Boolean = false)

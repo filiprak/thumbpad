@@ -37,6 +37,16 @@ sealed interface Message {
     /** A web address to open in the PC's default browser (an [WebUrl] the phone checked). */
     data class OpenUrl(override val seq: Int, val url: String) : Reliable
 
+    /** Phone → PC: copy the selection (Ctrl+C) and send the clipboard's text back as [Clip]s. */
+    data class CopyRequest(override val seq: Int) : Reliable
+
+    /**
+     * PC → phone: a piece of the PC's clipboard text (at most [Protocol.MAX_CLIP_PIECE_BYTES]);
+     * [last] ends it. An empty last piece alone means there was no text. [truncated]: the text
+     * was longer than [Protocol.MAX_CLIP_BYTES] and was cut.
+     */
+    data class Clip(override val seq: Int, val text: String, val last: Boolean, val truncated: Boolean = false) : Reliable
+
     /** Every [Reliable] up to and including [seq] arrived. */
     data class Ack(val seq: Int) : Message
 
@@ -58,6 +68,10 @@ sealed interface Message {
         private const val TEXT: Byte = 9
         private const val POWER: Byte = 10
         private const val OPEN_URL: Byte = 11
+        private const val COPY_REQUEST: Byte = 12
+        private const val CLIP: Byte = 13
+        private const val CLIP_LAST = 1
+        private const val CLIP_TRUNCATED = 2
 
         fun encode(messages: List<Message>): ByteArray {
             val bytes = ByteArrayOutputStream()
@@ -81,6 +95,14 @@ sealed interface Message {
                     require(utf8.size <= Protocol.MAX_URL_BYTES) { "url too long" }
                     out.writeByte(OPEN_URL.toInt()); out.writeInt(m.seq); out.writeShort(utf8.size); out.write(utf8)
                 }
+                is CopyRequest -> { out.writeByte(COPY_REQUEST.toInt()); out.writeInt(m.seq) }
+                is Clip -> {
+                    val utf8 = m.text.toByteArray(Charsets.UTF_8)
+                    require(utf8.size <= Protocol.MAX_CLIP_PIECE_BYTES) { "clip piece too long" }
+                    out.writeByte(CLIP.toInt()); out.writeInt(m.seq)
+                    out.writeByte((if (m.last) CLIP_LAST else 0) or (if (m.truncated) CLIP_TRUNCATED else 0))
+                    out.writeShort(utf8.size); out.write(utf8)
+                }
                 is Ack -> { out.writeByte(ACK.toInt()); out.writeInt(m.seq) }
                 is Ping -> { out.writeByte(PING.toInt()); out.writeInt(m.id) }
                 is Pong -> { out.writeByte(PONG.toInt()); out.writeInt(m.id) }
@@ -96,6 +118,8 @@ sealed interface Message {
             is Key, is Power -> 6
             is Text -> 6 + m.text.toByteArray(Charsets.UTF_8).size
             is OpenUrl -> 7 + m.url.toByteArray(Charsets.UTF_8).size
+            is CopyRequest -> 5
+            is Clip -> 8 + m.text.toByteArray(Charsets.UTF_8).size
             is Ack, is Ping, is Pong -> 5
             Bye -> 1
         }
@@ -128,6 +152,15 @@ sealed interface Message {
                             if (len > Protocol.MAX_URL_BYTES) return out
                             OpenUrl(seq, String(ByteArray(len).also { buf.get(it) }, Charsets.UTF_8))
                         }
+                        COPY_REQUEST -> CopyRequest(buf.getInt())
+                        CLIP -> {
+                            val seq = buf.getInt()
+                            val flags = buf.get().toInt()
+                            val len = buf.getShort().toInt() and 0xFFFF
+                            if (len > Protocol.MAX_CLIP_PIECE_BYTES) return out
+                            val text = String(ByteArray(len).also { buf.get(it) }, Charsets.UTF_8)
+                            Clip(seq, text, flags and CLIP_LAST != 0, flags and CLIP_TRUNCATED != 0)
+                        }
                         ACK -> Ack(buf.getInt())
                         PING -> Ping(buf.getInt())
                         PONG -> Pong(buf.getInt())
@@ -141,10 +174,10 @@ sealed interface Message {
         }
 
         /**
-         * Splits [text] into pieces of at most [Protocol.MAX_TEXT_BYTES] UTF-8 bytes, never inside
-         * a character (surrogate pairs stay together).
+         * Splits [text] into pieces of at most [maxBytes] UTF-8 bytes, never inside a character
+         * (surrogate pairs stay together).
          */
-        fun splitText(text: String): List<String> {
+        fun splitText(text: String, maxBytes: Int = Protocol.MAX_TEXT_BYTES): List<String> {
             val pieces = ArrayList<String>()
             val current = StringBuilder()
             var bytes = 0
@@ -153,7 +186,7 @@ sealed interface Message {
                 val cp = text.codePointAt(i)
                 val chars = Character.charCount(cp)
                 val size = String(Character.toChars(cp)).toByteArray(Charsets.UTF_8).size
-                if (bytes + size > Protocol.MAX_TEXT_BYTES) {
+                if (bytes + size > maxBytes) {
                     pieces += current.toString()
                     current.clear()
                     bytes = 0
@@ -164,6 +197,22 @@ sealed interface Message {
             }
             if (current.isNotEmpty()) pieces += current.toString()
             return pieces
+        }
+
+        /**
+         * The pieces to send [text] in as [Clip]s (one empty piece for no text), and whether it
+         * was cut at [Protocol.MAX_CLIP_BYTES] (between pieces, never inside a character).
+         */
+        fun clipPieces(text: String?): Pair<List<String>, Boolean> {
+            val pieces = ArrayList<String>()
+            var bytes = 0
+            for (piece in splitText(text.orEmpty(), Protocol.MAX_CLIP_PIECE_BYTES)) {
+                val size = piece.toByteArray(Charsets.UTF_8).size
+                if (bytes + size > Protocol.MAX_CLIP_BYTES) return pieces to true
+                pieces += piece
+                bytes += size
+            }
+            return pieces.ifEmpty { listOf("") } to false
         }
 
         private fun Float.finite(): Float = if (isFinite()) coerceIn(-10_000f, 10_000f) else 0f
