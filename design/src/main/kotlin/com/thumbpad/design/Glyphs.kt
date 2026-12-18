@@ -35,7 +35,7 @@ object Glyphs {
     /** Download arrow into a tray (updates). */
     const val download = "M11,3h2v9.17l3.59,-3.58L18,10l-6,6 -6,-6 1.41,-1.41L11,12.17z M5,18h14v2H5z"
 
-    // Material Design icons (Apache-2.0): keyboard, volume, power
+    // Material Design icons (Apache-2.0): keyboard, volume, power, link
 
     /** Keyboard (opens the phone keyboard to type on the PC). */
     const val keyboard =
@@ -63,4 +63,9 @@ object Glyphs {
     const val power =
         "M13,3h-2v10h2V3z M17.83,5.17l-1.42,1.42C17.99,7.86 19,9.81 19,12c0,3.87 -3.13,7 -7,7s-7,-3.13 -7,-7" +
             "c0,-2.19 1.01,-4.14 2.58,-5.42L6.17,5.17C4.23,6.82 3,9.26 3,12c0,4.97 4.03,9 9,9s9,-4.03 9,-9c0,-2.74 -1.23,-5.18 -3.17,-6.83z"
+
+    /** Chain link (web shortcuts opened on the PC). */
+    const val link =
+        "M3.9,12c0,-1.71 1.39,-3.1 3.1,-3.1h4V7H7c-2.76,0 -5,2.24 -5,5s2.24,5 5,5h4v-1.9H7c-1.71,0 -3.1,-1.39 -3.1,-3.1z" +
+            "M8,13h8v-2H8v2z M17,7h-4v1.9h4c1.71,0 3.1,1.39 3.1,3.1s-1.39,3.1 -3.1,3.1h-4V17h4c2.76,0 5,-2.24 5,-5s-2.24,-5 -5,-5z"
 }

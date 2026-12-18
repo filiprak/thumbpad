@@ -11,6 +11,7 @@ import com.thumbpad.core.protocol.MouseButton
 import com.thumbpad.core.protocol.PowerAction
 import com.thumbpad.core.protocol.Protocol
 import com.thumbpad.core.protocol.ReliableSender
+import com.thumbpad.core.protocol.WebUrl
 import com.thumbpad.core.protocol.TransportSession
 import com.thumbpad.core.protocol.Wire
 import java.io.IOException
@@ -127,6 +128,12 @@ class ThumbpadClient(
 
     /** Asks the PC to shut down or sleep; the user must have confirmed it. */
     fun power(action: PowerAction) = sendReliable { Message.Power(it, action.code) }
+
+    /** Opens [url] in the PC's browser; it must pass [WebUrl.isAllowed] (see [WebUrl.normalize]). */
+    fun openUrl(url: String) {
+        require(WebUrl.isAllowed(url)) { "not an allowed web address" }
+        sendReliable { Message.OpenUrl(it, url) }
+    }
 
     private fun sendReliable(make: (Int) -> Message.Reliable) {
         if (session == null) return

@@ -12,6 +12,7 @@ import com.thumbpad.core.protocol.KeyCode
 import com.thumbpad.core.protocol.MouseButton
 import com.thumbpad.core.protocol.PowerAction
 import com.thumbpad.core.protocol.Protocol
+import com.thumbpad.core.protocol.WebUrl
 import com.thumbpad.core.net.InputSink
 import com.thumbpad.core.update.Release
 import com.thumbpad.desktop.input.InputInjector
@@ -21,6 +22,7 @@ import com.thumbpad.desktop.net.LocalNetwork
 import com.thumbpad.desktop.net.MdnsAdvertiser
 import com.thumbpad.desktop.store.DesktopStore
 import com.thumbpad.desktop.system.Autostart
+import com.thumbpad.desktop.system.Browser
 import com.thumbpad.desktop.system.PowerControl
 import com.thumbpad.desktop.update.DesktopUpdater
 import com.thumbpad.ui.components.QrMatrix
@@ -78,6 +80,7 @@ class DesktopController(private val store: DesktopStore = DesktopStore()) : Auto
         override fun key(key: KeyCode) = injector.key(key)
         override fun text(text: String) = injector.text(text)
         override fun power(action: PowerAction) = runPower(action)
+        override fun openUrl(url: String) = openInBrowser(url)
     }
 
     private val server = ThumbpadServer(store.identity, { pcName }, store, sink)
@@ -200,6 +203,14 @@ class DesktopController(private val store: DesktopStore = DesktopStore()) : Auto
             if (!PowerControl.run(action)) {
                 showNotice(if (action == PowerAction.Shutdown) "Couldn't shut down" else "Couldn't go to sleep")
             }
+        }
+    }
+
+    // --- Links (a shortcut tapped on a phone) -------------------------------------------------
+
+    private fun openInBrowser(url: String) {
+        scope.launch(Dispatchers.IO) {
+            if (!Browser.open(url)) showNotice("Couldn't open ${WebUrl.host(url)} in the browser")
         }
     }
 

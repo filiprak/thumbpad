@@ -3,7 +3,7 @@ package com.thumbpad.core.protocol
 /** Protocol constants shared by the phone and the PC. See docs/PROTOCOL.md. */
 object Protocol {
     /** Bumped on any incompatible wire change; part of the Noise prologue and the mDNS TXT record. */
-    const val VERSION = 2
+    const val VERSION = 3
 
     /** mDNS / DNS-SD service type the PC advertises. */
     const val SERVICE_TYPE = "_thumbpad._udp"
@@ -33,6 +33,9 @@ object Protocol {
 
     /** Longest text in one [Message.Text], in UTF-8 bytes; longer text is split. */
     const val MAX_TEXT_BYTES = 64
+
+    /** Longest web address in one [Message.OpenUrl], in UTF-8 bytes (fits one packet). */
+    const val MAX_URL_BYTES = 800
 
     /** Most bytes of reliable messages in one packet (the rest waits for the next one). */
     const val MAX_RELIABLE_BYTES = 900

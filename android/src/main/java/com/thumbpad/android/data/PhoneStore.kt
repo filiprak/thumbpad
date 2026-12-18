@@ -30,6 +30,10 @@ data class PairedPc(
     val keyId: String get() = keyId(publicKey.fromBase64Url())
 }
 
+/** A saved web address the touchpad can open on the PC ([url] passed `WebUrl.normalize`). */
+@Serializable
+data class Shortcut(val id: String, val name: String, val url: String)
+
 @Serializable
 data class PadSettings(
     val pointerSpeed: Float = 1.5f,
@@ -54,7 +58,7 @@ data class PadSettings(
 
 /**
  * Everything the phone keeps, in app-private SharedPreferences (not backed up): its X25519
- * identity key, the paired PCs and the touchpad settings.
+ * identity key, the paired PCs, the touchpad settings and the web shortcuts (shared by all PCs).
  */
 class PhoneStore(context: Context) {
     private val prefs = context.getSharedPreferences("thumbpad", Context.MODE_PRIVATE)
@@ -72,6 +76,9 @@ class PhoneStore(context: Context) {
 
     private val _settings = MutableStateFlow(read(KEY_SETTINGS) { json.decodeFromString<PadSettings>(it) } ?: PadSettings())
     val settings: StateFlow<PadSettings> = _settings.asStateFlow()
+
+    private val _shortcuts = MutableStateFlow(read(KEY_SHORTCUTS) { json.decodeFromString<List<Shortcut>>(it) } ?: emptyList())
+    val shortcuts: StateFlow<List<Shortcut>> = _shortcuts.asStateFlow()
 
     /** Shown on the PC's list of paired phones. */
     val deviceName: String
@@ -109,6 +116,23 @@ class PhoneStore(context: Context) {
         prefs.edit { putString(KEY_SETTINGS, json.encodeToString(s)) }
     }
 
+    /** Adds [shortcut], or replaces the one with its id (keeping its place in the list). */
+    @Synchronized
+    fun saveShortcut(shortcut: Shortcut) {
+        val list = _shortcuts.value
+        saveShortcuts(
+            if (list.any { it.id == shortcut.id }) list.map { if (it.id == shortcut.id) shortcut else it } else list + shortcut
+        )
+    }
+
+    @Synchronized
+    fun removeShortcut(id: String) = saveShortcuts(_shortcuts.value.filterNot { it.id == id })
+
+    private fun saveShortcuts(list: List<Shortcut>) {
+        _shortcuts.value = list
+        prefs.edit { putString(KEY_SHORTCUTS, json.encodeToString(list)) }
+    }
+
     private fun savePcs(list: List<PairedPc>) {
         _pcs.value = list
         prefs.edit { putString(KEY_PCS, json.encodeToString(list)) }
@@ -122,5 +146,6 @@ class PhoneStore(context: Context) {
         const val KEY_PCS = "pcs"
         const val KEY_SETTINGS = "settings"
         const val KEY_LAST_HANDSHAKE = "lastHandshake"
+        const val KEY_SHORTCUTS = "shortcuts"
     }
 }

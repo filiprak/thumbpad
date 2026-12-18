@@ -13,6 +13,7 @@ import com.thumbpad.core.protocol.MouseButton
 import com.thumbpad.core.protocol.PowerAction
 import com.thumbpad.core.protocol.Protocol
 import com.thumbpad.core.protocol.ReliableReceiver
+import com.thumbpad.core.protocol.WebUrl
 import com.thumbpad.core.protocol.TransportSession
 import com.thumbpad.core.protocol.Wire
 import java.io.IOException
@@ -47,6 +48,8 @@ interface InputSink {
     fun text(text: String)
     /** Runs a power action the user confirmed on the phone. */
     fun power(action: PowerAction)
+    /** Opens [url] (an http(s) address, checked by [WebUrl.isAllowed]) in the default browser. */
+    fun openUrl(url: String)
 }
 
 /** The PC's list of paired phones, by static public key. */
@@ -271,6 +274,7 @@ class ThumbpadServer(
             is Message.Key -> KeyCode.of(m.code)?.let(sink::key)
             is Message.Text -> sink.text(m.text)
             is Message.Power -> PowerAction.of(m.code)?.let(sink::power)
+            is Message.OpenUrl -> if (WebUrl.isAllowed(m.url)) sink.openUrl(m.url)
         }
     }
 

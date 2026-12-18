@@ -21,6 +21,7 @@ object ThumbpadIcons {
     val VolumeDown: ImageVector by lazy { glyph("VolumeDown", Glyphs.volumeDown) }
     val VolumeMute: ImageVector by lazy { glyph("VolumeMute", Glyphs.volumeMute) }
     val Power: ImageVector by lazy { glyph("Power", Glyphs.power) }
+    val Link: ImageVector by lazy { glyph("Link", Glyphs.link) }
 
     private fun glyph(name: String, path: String) =
         ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)

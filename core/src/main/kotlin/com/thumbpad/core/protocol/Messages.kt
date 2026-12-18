@@ -7,8 +7,8 @@ import java.nio.ByteBuffer
 
 /**
  * Messages inside a transport payload; one payload carries any number of them, back to back.
- * Moves and scrolls are best-effort (a lost one is a few pixels); buttons, keys, text and power
- * actions are [Reliable]: numbered in one sequence, resent until acknowledged, applied once in
+ * Moves and scrolls are best-effort (a lost one is a few pixels); buttons, keys, text, power
+ * actions and links are [Reliable]: numbered in one sequence, resent until acknowledged, applied once in
  * order, so a press, release or typed letter is never lost or repeated.
  */
 sealed interface Message {
@@ -34,6 +34,9 @@ sealed interface Message {
     /** A confirmed [PowerAction] (by [code]). */
     data class Power(override val seq: Int, val code: Int) : Reliable
 
+    /** A web address to open in the PC's default browser (an [WebUrl] the phone checked). */
+    data class OpenUrl(override val seq: Int, val url: String) : Reliable
+
     /** Every [Reliable] up to and including [seq] arrived. */
     data class Ack(val seq: Int) : Message
 
@@ -54,6 +57,7 @@ sealed interface Message {
         private const val KEY: Byte = 8
         private const val TEXT: Byte = 9
         private const val POWER: Byte = 10
+        private const val OPEN_URL: Byte = 11
 
         fun encode(messages: List<Message>): ByteArray {
             val bytes = ByteArrayOutputStream()
@@ -72,6 +76,11 @@ sealed interface Message {
                     out.writeByte(TEXT.toInt()); out.writeInt(m.seq); out.writeByte(utf8.size); out.write(utf8)
                 }
                 is Power -> { out.writeByte(POWER.toInt()); out.writeInt(m.seq); out.writeByte(m.code) }
+                is OpenUrl -> {
+                    val utf8 = m.url.toByteArray(Charsets.UTF_8)
+                    require(utf8.size <= Protocol.MAX_URL_BYTES) { "url too long" }
+                    out.writeByte(OPEN_URL.toInt()); out.writeInt(m.seq); out.writeShort(utf8.size); out.write(utf8)
+                }
                 is Ack -> { out.writeByte(ACK.toInt()); out.writeInt(m.seq) }
                 is Ping -> { out.writeByte(PING.toInt()); out.writeInt(m.id) }
                 is Pong -> { out.writeByte(PONG.toInt()); out.writeInt(m.id) }
@@ -86,6 +95,7 @@ sealed interface Message {
             is Button -> 7
             is Key, is Power -> 6
             is Text -> 6 + m.text.toByteArray(Charsets.UTF_8).size
+            is OpenUrl -> 7 + m.url.toByteArray(Charsets.UTF_8).size
             is Ack, is Ping, is Pong -> 5
             Bye -> 1
         }
@@ -112,6 +122,12 @@ sealed interface Message {
                             Text(seq, String(ByteArray(len).also { buf.get(it) }, Charsets.UTF_8))
                         }
                         POWER -> Power(buf.getInt(), buf.get().toInt() and 0xFF)
+                        OPEN_URL -> {
+                            val seq = buf.getInt()
+                            val len = buf.getShort().toInt() and 0xFFFF
+                            if (len > Protocol.MAX_URL_BYTES) return out
+                            OpenUrl(seq, String(ByteArray(len).also { buf.get(it) }, Charsets.UTF_8))
+                        }
                         ACK -> Ack(buf.getInt())
                         PING -> Ping(buf.getInt())
                         PONG -> Pong(buf.getInt())

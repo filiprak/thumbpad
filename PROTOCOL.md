@@ -1,7 +1,7 @@
 # Thumbpad protocol and security
 
-Goal: only phones the PC's owner paired can move the PC's mouse (or type, change the volume or
-put the PC to sleep), even with an attacker on the same network who can sniff, inject, replay
+Goal: only phones the PC's owner paired can move the PC's mouse (or type, change the volume,
+open a web page or put the PC to sleep), even with an attacker on the same network who can sniff, inject, replay
 and spoof any packet (including mDNS).
 
 Code: `core/src/main/kotlin/com/thumbpad/core/` (`crypto/`, `protocol/`, `net/`, `pairing/`).
@@ -71,7 +71,7 @@ DATA            0x04 | receiver index u32 | counter u64 | ChaCha20-Poly1305(payl
 DATA: nonce = counter, associated data = the 13-byte header. The receiver drops anything that
 fails authentication, isn't for a live session, or repeats a counter (64-packet sliding window).
 
-Payload = messages back to back (protocol version 2):
+Payload = messages back to back (protocol version 3):
 
 ```
 Move    0x01 | dx f32 | dy f32              best effort, PC pixels
@@ -83,9 +83,10 @@ Bye     0x07                                the phone leaves
 Key     0x08 | seq u32 | key u8             reliable: tap a key (editing keys, arrows, volume)
 Text    0x09 | seq u32 | len u8 | UTF-8     reliable: typed text, at most 64 bytes
 Power   0x0A | seq u32 | action u8          reliable: 1 = shut down, 2 = sleep
+OpenUrl 0x0B | seq u32 | len u16 | UTF-8    reliable: web address, at most 800 bytes
 ```
 
-Reliable messages (`Button`, `Key`, `Text`, `Power`) share one sequence: resent every 40 ms
+Reliable messages (`Button`, `Key`, `Text`, `Power`, `OpenUrl`) share one sequence: resent every 40 ms
 until `Ack(seq)`, applied exactly once and in order; a packet carries at most 900 bytes of them
 (longer text is split). An unknown key or action code is acknowledged and skipped. The PC ends a
 session after 6 s of silence or on `Bye`, releasing any button that session holds. Removing a
@@ -94,6 +95,13 @@ phone on the PC ends its session at once.
 `Power` is only sent after the user confirms it on the phone. It grants nothing a paired phone
 couldn't already do with the pointer: the PC runs it as the logged-in user (systemd-logind on
 Linux, `shutdown` / `SetSuspendState` on Windows).
+
+`OpenUrl` opens a web address the user saved as a shortcut on the phone in the PC's default
+browser (`xdg-open` on Linux, the shell on Windows, never through a command shell). Both sides
+accept only `http`/`https` addresses with a host and no whitespace, control or invisible
+format characters (`WebUrl`); the PC skips anything else, so a phone can't open local files,
+`javascript:` or other apps' URL schemes. A paired phone could already type any address into a
+browser, so this grants nothing new.
 
 ## Updates
 

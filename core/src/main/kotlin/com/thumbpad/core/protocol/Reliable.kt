@@ -1,6 +1,6 @@
 package com.thumbpad.core.protocol
 
-/** Phone side: numbers reliable events (buttons, keys, text, power) and keeps them until acked. */
+/** Phone side: numbers reliable events (buttons, keys, text, power, links) and keeps them until acked. */
 class ReliableSender {
     private class Pending(val message: Message.Reliable, var lastSentAt: Long)
 

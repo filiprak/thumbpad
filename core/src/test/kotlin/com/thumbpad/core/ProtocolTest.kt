@@ -16,6 +16,7 @@ import com.thumbpad.core.protocol.ReliableReceiver
 import com.thumbpad.core.protocol.ReliableSender
 import com.thumbpad.core.protocol.ReplayWindow
 import com.thumbpad.core.protocol.TransportSession
+import com.thumbpad.core.protocol.WebUrl
 import com.thumbpad.core.update.AppVersion
 import com.thumbpad.core.update.ReleaseAsset
 import com.thumbpad.core.update.Updater
@@ -50,6 +51,7 @@ class ProtocolTest {
             Message.Move(1.5f, -2f), Message.Scroll(0f, 0.25f), Message.Button(7, MouseButton.Right, true),
             Message.Ack(7), Message.Ping(3), Message.Pong(3), Message.Bye,
             Message.Key(8, KeyCode.Backspace.code), Message.Text(9, "Zażółć 👍\n"), Message.Power(10, PowerAction.Sleep.code),
+            Message.OpenUrl(11, "https://example.com/zażółć?q=1#top"),
         )
         val bytes = Message.encode(msgs)
         assertEquals(msgs, Message.decode(bytes))
@@ -183,6 +185,27 @@ class ProtocolTest {
         assertEquals("Office PC", DeviceName.clean("  Office\n\t\u0000PC\u2028 "))
         assertEquals("Zażółć 👨\u200D👩\u200D👧 PC", DeviceName.clean("Zażółć 👨\u200D👩\u200D👧\u200B PC"))
         assertEquals("\uFFFD", HandshakePayload.parseInit(HandshakePayload.init(1, "x").also { it[it.size - 1] = 0xFF.toByte() }).second)
+    }
+
+    @Test
+    fun `only http and https addresses with a host can be opened`() {
+        assertEquals("https://example.com/news", WebUrl.normalize("  example.com/news "))
+        assertEquals("http://192.168.1.20:8080/", WebUrl.normalize("http://192.168.1.20:8080/"))
+        assertEquals("https://localhost:8080", WebUrl.normalize("localhost:8080"))
+        assertEquals("HTTPS://Example.com", WebUrl.normalize("HTTPS://Example.com"))
+        for (bad in listOf(
+            "", "   ", "file:///etc/passwd", "javascript:alert(1)", "mailto:a@example.com", "ms-settings:display",
+            "https://", "https:///path", "https://exa mple.com", "https://example.com/\u0000", "https://example.com/\u202E",
+            "https://example.com/" + "a".repeat(Protocol.MAX_URL_BYTES),
+        )) {
+            assertNull(bad, WebUrl.normalize(bad))
+            assertFalse(bad, WebUrl.isAllowed(bad))
+        }
+        assertFalse(WebUrl.isAllowed("example.com")) // the PC accepts only complete addresses
+        assertEquals("example.com", WebUrl.host("https://www.example.com/a"))
+        // Too long for the wire: refused when encoding, skipped when decoding
+        val long = Message.OpenUrl(1, "https://example.com/" + "a".repeat(Protocol.MAX_URL_BYTES))
+        assertTrue(runCatching { Message.encode(listOf(long)) }.isFailure)
     }
 
     @Test

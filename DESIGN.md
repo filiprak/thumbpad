@@ -88,13 +88,14 @@ Raw palette values sit in `Palette` (internal to `:design`).
 | `Banner` | Problem or heads-up with colored border, icon, message and action slot |
 | `Spinner` / `ProgressBar` | Indeterminate / determinate progress in accent |
 | `Notice` | Short confirmation pill ("Paired with Pixel 9") |
+| `TextInput` | One-line text field with a label, placeholder and optional error; accent border while focused |
 | `SwitchRow` / `SliderRow` | Settings rows: toggle (whole row clickable) / labelled slider with value, optional description; round accent thumb on a pill track |
 | `AppDialog` / `ConfirmDialog` | In-window dialog over a scrim (`centered` for picture-led dialogs such as the QR code) / destructive confirmation |
 | `TopBar` | Back arrow, title, optional subtitle and actions |
 | `QrCode` | Renders a `QrMatrix` on a white card with quiet zone |
 
 Icons: stock Material "core" icons, plus `ThumbpadIcons` (`Computer`, `QrCode`, `Phone`,
-`Touchpad`, `Lock`, `Download`, `Keyboard`, `VolumeUp`, `VolumeDown`, `VolumeMute`, `Power`)
+`Touchpad`, `Lock`, `Download`, `Keyboard`, `VolumeUp`, `VolumeDown`, `VolumeMute`, `Power`, `Link`)
 built from `Glyphs` path data.
 
 ## Principles

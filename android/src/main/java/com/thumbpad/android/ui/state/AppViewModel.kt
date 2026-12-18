@@ -1,11 +1,14 @@
 package com.thumbpad.android.ui.state
 
 import android.app.Application
+import android.graphics.Bitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.thumbpad.android.data.PairedPc
 import com.thumbpad.android.data.PadSettings
 import com.thumbpad.android.data.PhoneStore
+import com.thumbpad.android.data.Shortcut
+import com.thumbpad.android.shortcuts.FaviconLoader
 import com.thumbpad.android.discovery.FoundPc
 import com.thumbpad.android.discovery.NsdDiscovery
 import com.thumbpad.core.crypto.fromBase64Url
@@ -14,7 +17,10 @@ import com.thumbpad.core.crypto.toBase64Url
 import com.thumbpad.core.net.ClientState
 import com.thumbpad.core.net.ThumbpadClient
 import com.thumbpad.core.pairing.PairingOffer
+import com.thumbpad.core.protocol.WebUrl
+import java.io.File
 import java.net.InetSocketAddress
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,6 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 sealed interface Screen {
@@ -175,6 +182,59 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val settings: StateFlow<PadSettings> = store.settings
 
     fun updateSettings(change: (PadSettings) -> PadSettings) = store.updateSettings(change)
+
+    // --- Web shortcuts ------------------------------------------------------------------------
+
+    val shortcuts: StateFlow<List<Shortcut>> = store.shortcuts
+
+    private val favicons = FaviconLoader(File(app.filesDir, "favicons"))
+    private val _icons = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
+    /** Site icons by shortcut id; a shortcut without one shows its first letter. */
+    val icons: StateFlow<Map<String, Bitmap>> = _icons.asStateFlow()
+    private val iconsTried = mutableSetOf<String>()
+
+    /** Loads cached icons and fetches missing ones (once per app start: a site may have none). */
+    fun loadIcons() {
+        for (shortcut in store.shortcuts.value) {
+            if (shortcut.id in _icons.value || !iconsTried.add(shortcut.id)) continue
+            loadIcon(shortcut, fresh = false)
+        }
+    }
+
+    /** With [fresh], drops the cached icon first (the address changed). */
+    private fun loadIcon(shortcut: Shortcut, fresh: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (fresh) favicons.forget(shortcut.id)
+            val bitmap = (if (fresh) null else favicons.cached(shortcut.id)) ?: favicons.fetch(shortcut.id, shortcut.url)
+            // Dropped if the shortcut was removed or its address changed meanwhile
+            if (bitmap != null && store.shortcuts.value.any { it.id == shortcut.id && it.url == shortcut.url }) {
+                _icons.update { it + (shortcut.id to bitmap) }
+            }
+        }
+    }
+
+    /** Saves a new ([id] null) or edited shortcut; [url] must have passed [WebUrl.normalize]. */
+    fun saveShortcut(id: String?, name: String, url: String) {
+        val old = id?.let { i -> store.shortcuts.value.firstOrNull { it.id == i } }
+        val shortcut = Shortcut(id ?: UUID.randomUUID().toString(), name.trim().ifBlank { WebUrl.host(url) }, url)
+        store.saveShortcut(shortcut)
+        if (old?.url != url) {
+            _icons.update { it - shortcut.id }
+            iconsTried += shortcut.id
+            loadIcon(shortcut, fresh = true)
+        }
+    }
+
+    fun removeShortcut(id: String) {
+        store.removeShortcut(id)
+        _icons.update { it - id }
+        viewModelScope.launch(Dispatchers.IO) { favicons.forget(id) }
+    }
+
+    /** Opens [shortcut] in the connected PC's browser (dropped while disconnected). */
+    fun openShortcut(shortcut: Shortcut) {
+        if (WebUrl.isAllowed(shortcut.url)) client?.openUrl(shortcut.url)
+    }
 
     override fun onCleared() {
         disconnect()

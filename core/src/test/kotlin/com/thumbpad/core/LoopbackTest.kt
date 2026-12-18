@@ -49,6 +49,7 @@ class LoopbackTest {
         override fun key(key: KeyCode) { events += "key $key" }
         override fun text(text: String) { events += "text $text" }
         override fun power(action: PowerAction) { events += "power $action" }
+        override fun openUrl(url: String) { events += "url $url" }
     }
     private val handshakes = Collections.synchronizedMap(mutableMapOf<String, Long>())
     private val trust = object : TrustStore {
@@ -83,13 +84,15 @@ class LoopbackTest {
         assertTrue("move" in events)
         assertEquals(listOf("Left down", "Left up"), events.filter { it.startsWith("Left") })
 
-        // Keys, text (split into pieces) and power actions arrive once, in order
+        // Keys, text (split into pieces), power actions and links arrive once, in order
         val long = "ż".repeat(50)
         pairing.text("Hi")
         pairing.key(KeyCode.Enter)
         pairing.text(long)
         pairing.power(PowerAction.Sleep)
-        withTimeout(5_000) { while (events.none { it.startsWith("power") }) delay(20) }
+        pairing.openUrl("https://example.com/")
+        withTimeout(5_000) { while (events.none { it.startsWith("url") }) delay(20) }
+        assertEquals("url https://example.com/", events.last { it.startsWith("url") })
         val typed = events.filter { it.startsWith("text") || it.startsWith("key") || it.startsWith("power") }
         assertEquals("text Hi", typed.first())
         assertEquals("key Enter", typed[1])

@@ -1,23 +1,28 @@
 package com.thumbpad.android.ui.screens
 
+import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,7 +34,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Warning
@@ -47,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -55,9 +66,15 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.thumbpad.android.data.Shortcut
 import com.thumbpad.android.touchpad.GestureDetector
 import com.thumbpad.android.touchpad.KeyCaptureView
 import com.thumbpad.android.touchpad.KeyOutput
@@ -69,9 +86,13 @@ import com.thumbpad.core.net.ClientState
 import com.thumbpad.core.protocol.KeyCode
 import com.thumbpad.core.protocol.MouseButton
 import com.thumbpad.core.protocol.PowerAction
+import com.thumbpad.core.protocol.WebUrl
 import com.thumbpad.ui.components.AppDialog
 import com.thumbpad.ui.components.Banner
 import com.thumbpad.ui.components.ButtonStyle
+import com.thumbpad.ui.components.IconAction
+import com.thumbpad.ui.components.Notice
+import com.thumbpad.ui.components.TextInput
 import com.thumbpad.ui.components.PillButton
 import com.thumbpad.ui.components.StatusPill
 import com.thumbpad.ui.components.Tone
@@ -134,6 +155,21 @@ fun TouchpadScreen(vm: AppViewModel, screen: Screen.Touchpad, onScanAgain: () ->
 
     var powerDialog by remember { mutableStateOf(false) }
     var volumeOpen by remember { mutableStateOf(false) }
+    var shortcutsOpen by remember { mutableStateOf(false) }
+    // The bottom row's height, which the popups above it clear
+    val padButtonHeight = ThumbpadTheme.sizes.padButtonHeight
+    var actionSize by remember { mutableStateOf(padButtonHeight) }
+    // The shortcut being edited: null = none, NEW_SHORTCUT = adding one
+    var editing by remember { mutableStateOf<Shortcut?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(notice) {
+        if (notice != null) {
+            delay(NOTICE_MS)
+            notice = null
+        }
+    }
+    val shortcuts by vm.shortcuts.collectAsStateWithLifecycle()
+    val icons by vm.icons.collectAsStateWithLifecycle()
 
     val state = session?.state
     val connected = state is ClientState.Connected
@@ -175,22 +211,32 @@ fun TouchpadScreen(vm: AppViewModel, screen: Screen.Touchpad, onScanAgain: () ->
                 }
             }
             // Everything to tap sits in one row at the bottom, within the thumb's reach. Tapping the
-            // pad is the left click, so that button's place goes to these actions.
-            Row(
-                Modifier.fillMaxWidth().padding(ThumbpadTheme.spacing.screen),
-                horizontalArrangement = Arrangement.spacedBy(ThumbpadTheme.spacing.sm),
-            ) {
-                ActionButton(ThumbpadIcons.Power, "Shut down or sleep", Modifier.weight(1f), active = powerDialog, enabled = connected) {
-                    powerDialog = true
+            // pad is the left click, so that button's place goes to these actions: square ones (as
+            // big as fits, at most the pad button height) and the wider Right button.
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(ThumbpadTheme.spacing.screen)) {
+                val gap = ThumbpadTheme.spacing.sm
+                val side = minOf(ThumbpadTheme.sizes.padButtonHeight, (maxWidth - gap * ACTIONS) / (ACTIONS + RIGHT_SHARE))
+                LaunchedEffect(side) { actionSize = side }
+                Row(
+                    Modifier.fillMaxWidth().height(side),
+                    horizontalArrangement = Arrangement.spacedBy(gap),
+                ) {
+                    ActionButton(ThumbpadIcons.Power, "Shut down or sleep", Modifier.size(side), active = powerDialog, enabled = connected) {
+                        powerDialog = true
+                    }
+                    ActionButton(
+                        ThumbpadIcons.Keyboard, if (keyboardOpen) "Hide keyboard" else "Type on the computer", Modifier.size(side),
+                        active = keyboardOpen, enabled = connected || keyboardOpen,
+                    ) { keyboardOpen = !keyboardOpen }
+                    ActionButton(ThumbpadIcons.VolumeUp, "Volume controls", Modifier.size(side), active = volumeOpen, enabled = connected) {
+                        volumeOpen = !volumeOpen
+                    }
+                    ActionButton(ThumbpadIcons.Link, "Web shortcuts", Modifier.size(side), active = shortcutsOpen, enabled = connected) {
+                        keyboardOpen = false
+                        shortcutsOpen = !shortcutsOpen
+                    }
+                    PadButton("Right", Modifier.weight(1f)) { down -> output.button(MouseButton.Right, down) }
                 }
-                ActionButton(
-                    ThumbpadIcons.Keyboard, if (keyboardOpen) "Hide keyboard" else "Type on the computer", Modifier.weight(1f),
-                    active = keyboardOpen, enabled = connected || keyboardOpen,
-                ) { keyboardOpen = !keyboardOpen }
-                ActionButton(ThumbpadIcons.VolumeUp, "Volume controls", Modifier.weight(1f), active = volumeOpen, enabled = connected) {
-                    volumeOpen = !volumeOpen
-                }
-                PadButton("Right", Modifier.weight(1.6f)) { down -> output.button(MouseButton.Right, down) }
             }
             // Holds the keyboard's focus; draws nothing
             AndroidView({ keyCapture })
@@ -198,7 +244,54 @@ fun TouchpadScreen(vm: AppViewModel, screen: Screen.Touchpad, onScanAgain: () ->
 
         if (volumeOpen && connected) {
             BackHandler { volumeOpen = false }
-            VolumePopup(onKey = { key -> vm.activeClient?.key(key) }, onDismiss = { volumeOpen = false })
+            VolumePopup(barHeight = actionSize, onKey = { key -> vm.activeClient?.key(key) }, onDismiss = { volumeOpen = false })
+        }
+
+        if (shortcutsOpen && connected) {
+            BackHandler { shortcutsOpen = false }
+            LaunchedEffect(shortcuts) { vm.loadIcons() }
+            ShortcutsPopup(
+                barHeight = actionSize,
+                shortcuts = shortcuts,
+                icons = icons,
+                pcName = name,
+                onOpen = { shortcut ->
+                    vm.openShortcut(shortcut)
+                    shortcutsOpen = false
+                    notice = "Opening ${WebUrl.host(shortcut.url)}"
+                },
+                onEdit = { editing = it },
+                onAdd = { editing = NEW_SHORTCUT },
+                onDismiss = { shortcutsOpen = false },
+            )
+        }
+
+        notice?.let {
+            Notice(
+                it,
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = actionSize + ThumbpadTheme.spacing.screen * 2),
+            )
+        }
+
+        editing?.let { shortcut ->
+            BackHandler { editing = null }
+            Box(Modifier.fillMaxSize().imePadding()) {
+                ShortcutDialog(
+                    shortcut = shortcut.takeIf { it !== NEW_SHORTCUT },
+                    onSave = { shortcutName, url ->
+                        vm.saveShortcut(shortcut.id.takeIf { shortcut !== NEW_SHORTCUT }, shortcutName, url)
+                        editing = null
+                    },
+                    onDelete = {
+                        vm.removeShortcut(shortcut.id)
+                        editing = null
+                    },
+                    onDismiss = { editing = null },
+                )
+            }
         }
 
         if (powerDialog) {
@@ -230,6 +323,180 @@ private fun PowerDialog(pcName: String, onAction: (PowerAction) -> Unit, onDismi
         )
         PillButton("Sleep", { onAction(PowerAction.Sleep) }, Modifier.fillMaxWidth(), style = ButtonStyle.Secondary)
         PillButton("Shut down", { onAction(PowerAction.Shutdown) }, Modifier.fillMaxWidth(), style = ButtonStyle.Danger)
+    }
+}
+
+/**
+ * Saved web shortcuts in a grid, just above the bottom buttons: tapping one opens it in the PC's
+ * default browser, holding it edits it, the plus adds one. Tapping anywhere else closes it.
+ */
+@Composable
+private fun ShortcutsPopup(
+    barHeight: Dp,
+    shortcuts: List<Shortcut>,
+    icons: Map<String, Bitmap>,
+    pcName: String,
+    onOpen: (Shortcut) -> Unit,
+    onEdit: (Shortcut) -> Unit,
+    onAdd: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val spacing = ThumbpadTheme.spacing
+    val colors = ThumbpadTheme.colors
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(colors.scrim)
+            .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
+    ) {
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(start = spacing.screen, end = spacing.screen, top = spacing.screen, bottom = barHeight + spacing.screen + spacing.sm)
+                .fillMaxWidth()
+                .clip(ThumbpadTheme.shapes.dialog)
+                .background(colors.surfaceHigh)
+                .clickable(remember { MutableInteractionSource() }, indication = null) {} // swallow
+                .padding(start = spacing.lg, end = spacing.xs, top = spacing.xs, bottom = spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(spacing.md),
+        ) {
+            // The plus sits near the corner; everything below keeps the usual margin
+            val inset = Modifier.padding(end = spacing.md)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Open on $pcName".uppercase(),
+                    style = ThumbpadTheme.type.overline,
+                    color = colors.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (shortcuts.isNotEmpty()) Text("Hold to edit", style = ThumbpadTheme.type.caption, color = colors.textTertiary)
+                IconAction(Icons.Filled.Add, "Add shortcut", onAdd)
+            }
+            if (shortcuts.isEmpty()) {
+                Text(
+                    "Save websites you use often, then tap one to open it in the computer's browser.",
+                    style = ThumbpadTheme.type.bodySmall,
+                    color = colors.textSecondary,
+                    modifier = inset,
+                )
+                PillButton("Add shortcut", onAdd, icon = Icons.Filled.Add, style = ButtonStyle.Secondary)
+            }
+            Column(
+                Modifier.weight(1f, fill = false).then(inset).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(spacing.md),
+            ) {
+                for (row in shortcuts.chunked(SHORTCUT_COLUMNS)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                        for (shortcut in row) {
+                            ShortcutTile(
+                                shortcut.name, Modifier.weight(1f),
+                                onClick = { onOpen(shortcut) },
+                                onLongClick = { onEdit(shortcut) },
+                            ) { SiteIcon(shortcut, icons[shortcut.id]) }
+                        }
+                        repeat(SHORTCUT_COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A square tile with [icon] and a one-line [label] below; [onLongClick] edits. */
+@Composable
+private fun ShortcutTile(
+    label: String,
+    modifier: Modifier,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    icon: @Composable () -> Unit,
+) {
+    val colors = ThumbpadTheme.colors
+    Column(
+        modifier
+            .clip(ThumbpadTheme.shapes.card)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = "Edit")
+            .semantics { contentDescription = label; role = Role.Button },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(ThumbpadTheme.spacing.xs),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(ThumbpadTheme.shapes.card)
+                .background(colors.surface)
+                .border(ThumbpadTheme.sizes.border, colors.outline, ThumbpadTheme.shapes.card),
+            contentAlignment = Alignment.Center,
+        ) { icon() }
+        Text(
+            label,
+            style = ThumbpadTheme.type.caption,
+            color = colors.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** The site's icon, or the shortcut's first letter while there is none. */
+@Composable
+private fun SiteIcon(shortcut: Shortcut, bitmap: Bitmap?) {
+    if (bitmap != null) {
+        val image = remember(bitmap) { bitmap.asImageBitmap() }
+        Image(image, null, Modifier.size(ThumbpadTheme.sizes.iconLarge).clip(ThumbpadTheme.shapes.small))
+    } else {
+        Text(
+            shortcut.name.firstOrNull()?.uppercase() ?: "?",
+            style = ThumbpadTheme.type.title,
+            color = ThumbpadTheme.colors.textSecondary,
+        )
+    }
+}
+
+/** Adds ([shortcut] null) or edits a web shortcut: a name and an address, checked on save. */
+@Composable
+private fun ShortcutDialog(
+    shortcut: Shortcut?,
+    onSave: (name: String, url: String) -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val name = rememberTextFieldState(shortcut?.name.orEmpty())
+    val address = rememberTextFieldState(shortcut?.url.orEmpty())
+    var tried by remember { mutableStateOf(false) }
+    val url = WebUrl.normalize(address.text.toString())
+    val save = {
+        tried = true
+        if (url != null) onSave(name.text.toString(), url)
+    }
+    AppDialog(
+        title = if (shortcut == null) "Add shortcut" else "Edit shortcut",
+        onDismiss = onDismiss,
+        buttons = {
+            PillButton("Cancel", onDismiss, style = ButtonStyle.Secondary)
+            PillButton("Save", save)
+        },
+    ) {
+        TextInput(
+            "Name", name,
+            placeholder = "News",
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+        )
+        TextInput(
+            "Address", address,
+            placeholder = "example.com",
+            error = if (tried && url == null) "Enter a web address, like example.com" else null,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+            onKeyboardAction = { save() },
+        )
+        if (shortcut != null) {
+            PillButton("Delete shortcut", onDelete, Modifier.fillMaxWidth(), style = ButtonStyle.Danger)
+        }
     }
 }
 
@@ -306,7 +573,7 @@ private fun ScrollStrip(modifier: Modifier) {
     }
 }
 
-/** A bottom-row action (keyboard, volume, power): an icon, accent-tinted while [active]. */
+/** A bottom-row action (keyboard, volume, shortcuts, power): an icon, accent-tinted while [active]. */
 @Composable
 private fun ActionButton(
     icon: ImageVector,
@@ -324,7 +591,6 @@ private fun ActionButton(
     }
     Box(
         modifier
-            .height(ThumbpadTheme.sizes.padButtonHeight)
             .clip(ThumbpadTheme.shapes.card)
             .background(colors.surfaceHigh)
             .clickable(enabled = enabled, onClick = onClick)
@@ -340,7 +606,7 @@ private fun ActionButton(
  * up repeat while held. Tapping anywhere else closes it.
  */
 @Composable
-private fun VolumePopup(onKey: (KeyCode) -> Unit, onDismiss: () -> Unit) {
+private fun VolumePopup(barHeight: Dp, onKey: (KeyCode) -> Unit, onDismiss: () -> Unit) {
     val spacing = ThumbpadTheme.spacing
     Box(
         Modifier
@@ -352,7 +618,7 @@ private fun VolumePopup(onKey: (KeyCode) -> Unit, onDismiss: () -> Unit) {
             Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(start = spacing.screen, end = spacing.screen, bottom = ThumbpadTheme.sizes.padButtonHeight + spacing.screen + spacing.sm)
+                .padding(start = spacing.screen, end = spacing.screen, bottom = barHeight + spacing.screen + spacing.sm)
                 .fillMaxWidth()
                 .clip(ThumbpadTheme.shapes.dialog)
                 .background(ThumbpadTheme.colors.surfaceHigh)
@@ -412,7 +678,7 @@ private fun PadButton(label: String, modifier: Modifier, onPress: (Boolean) -> U
     val latest by rememberUpdatedState(onPress)
     Box(
         modifier
-            .height(ThumbpadTheme.sizes.padButtonHeight)
+            .fillMaxHeight()
             .clip(ThumbpadTheme.shapes.card)
             .background(if (pressed) ThumbpadTheme.colors.outlineStrong else ThumbpadTheme.colors.surfaceHigh)
             .pointerInput(Unit) {
@@ -431,6 +697,14 @@ private fun PadButton(label: String, modifier: Modifier, onPress: (Boolean) -> U
     }
 }
 
+/** Marks [ShortcutDialog] adding a new shortcut (compared by identity). */
+private val NEW_SHORTCUT = Shortcut("", "", "")
+
 private const val TICK_MS = 20L
+private const val NOTICE_MS = 1_500L
+private const val SHORTCUT_COLUMNS = 4
+/** Square action buttons in the bottom row, and the Right button's width in their widths. */
+private const val ACTIONS = 4
+private const val RIGHT_SHARE = 1.6f
 private const val REPEAT_DELAY_MS = 400L
 private const val REPEAT_EVERY_MS = 120L

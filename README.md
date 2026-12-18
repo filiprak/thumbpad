@@ -6,8 +6,8 @@
 
 Use your **Android phone as a wireless touchpad** for your **Linux or Windows** computer. Pair
 once by scanning a QR code; after that the phone finds the computer on the network by itself.
-Type on it with the phone's keyboard, change its volume or put it to sleep. Everything is
-end-to-end encrypted, so nobody else on the same network can move your mouse.
+Type on it with the phone's keyboard, change its volume, open your saved websites in its browser
+or put it to sleep. Everything is end-to-end encrypted, so nobody else on the same network can move your mouse.
 
 <p align="center">
   <img src="docs/screenshots/android-touchpad.jpg" width="200" alt="Android touchpad, connected">
@@ -20,13 +20,16 @@ end-to-end encrypted, so nobody else on the same network can move your mouse.
   two-finger tap = right click, three-finger tap = middle click, two-finger scroll (both axes,
   natural or classic), one-finger scroll along the pad's right edge, tap-and-drag, three quick
   taps = click and open the keyboard. Below the pad, within the thumb's reach: power, keyboard,
-  volume (down / mute / up) and a Right button that can be held. Speeds, acceleration and
+  volume (down / mute / up), web shortcuts and a Right button that can be held. Speeds, acceleration and
   scrolling are adjustable in Settings.
 - **Keyboard and controls:** type on the computer with the phone's keyboard (including
   suggestions and swipe typing; touch the pad to close it), change its volume or mute it, and put it to sleep or shut it
   down (the phone asks first). On Linux, letters and symbols are typed as on a US-based keyboard
   layout; other characters (such as ą or é) go through Ctrl+Shift+U Unicode entry, which GTK
   and IBus apps understand.
+- **Web shortcuts:** save websites on the phone (name and address) and tap one to open it in the
+  computer's default browser. They show as a grid with each site's icon, fetched by the phone
+  straight from the site; hold one to edit or delete it. Only `http`/`https` addresses are opened.
 - **Pairing:** the computer shows a QR code (valid 2 minutes, single use); scan it in the app,
   or with the phone's camera app (Thumbpad opens and asks you to confirm the computer's name and key).
 - **Discovery:** the computer announces itself over mDNS (`_thumbpad._udp`); the QR code also

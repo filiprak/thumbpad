@@ -61,7 +61,8 @@ after touching dependencies (R8 rules). Keep the build **warning-free** (no depr
 
 - Pointer: move, click (left/right/middle), scroll (both axes; one finger along the right edge),
   drag. Keyboard: text from the phone's keyboard plus editing and arrow keys. Controls: volume
-  up/down/mute, sleep and shut down (confirmed on the phone). No other media keys, file
+  up/down/mute, sleep and shut down (confirmed on the phone), web shortcuts (http/https
+  addresses saved on the phone, opened in the PC's default browser). No other media keys, file
   transfer, clipboard or screen mirroring.
 - Phone: Android 10+ (minSdk 29), target/compile SDK 37. PC: Linux (Debian/Ubuntu .deb,
   X11 and Wayland via uinput) and Windows 10+ (x64). No macOS build.
@@ -77,19 +78,20 @@ design/   Tokens (colors, spacing, radii, sizes, type, motion), Glyphs: pure Kot
 ui-kit/   shared Compose source (not a module): theme/ (ThumbpadTheme, ThumbpadIcons), components/
 core/     crypto/   X25519 KeyPair, Noise IK / IKpsk1 (IkHandshake), helpers
           protocol/ Protocol constants, Wire (outer packets), Message (payloads), ReplayWindow,
-                    TransportSession (seal/open DATA), ReliableSender/Receiver (buttons, keys, text, power)
+                    TransportSession (seal/open DATA), ReliableSender/Receiver (buttons, keys,
+                    text, power, links), WebUrl (which addresses may be opened)
           pairing/  PairingOffer (QR URI)
           net/      ThumbpadServer (PC side, InputSink + TrustStore), ThumbpadClient (phone side)
           update/   AppVersion (semver → versionCode), Updater (release.json or GitHub API,
                     download + SHA-256)
 android/  touchpad/ GestureDetector, KeyboardRelay (pure, tested), KeyCaptureView (IME → PC)
           discovery/ NsdDiscovery (NsdManager)
-          data/ PhoneStore (identity, paired PCs, settings in SharedPreferences)
+          data/ PhoneStore (identity, paired PCs, settings, web shortcuts in SharedPreferences)
           update/ AndroidUpdater   ui/state/ AppViewModel (navigation stack, session), UpdateViewModel
           ui/screens/ Home, Scan (CameraX + ZXing), Touchpad, Settings, AppRoot
 desktop/  input/ InputInjector: LinuxUinputInjector (JNA ioctl, LinuxKeymap), WindowsInjector
                  (SendInput), AwtRobotInjector (fallback), UinputAccess (pkexec udev rule)
-          system/ PowerControl (sleep / shut down)
+          system/ PowerControl (sleep / shut down), Browser (opens web shortcuts)
           net/ MdnsAdvertiser (JmDNS), LocalNetwork   store/ DesktopStore (identity, phones.json)
           update/ DesktopUpdater   DesktopController (state + actions)
           ui/ MainScreen, PairingDialog, TrayMenu (native-look tray menu)
