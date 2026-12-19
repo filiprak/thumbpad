@@ -8,7 +8,7 @@ import java.nio.ByteBuffer
 /**
  * Messages inside a transport payload; one payload carries any number of them, back to back.
  * Moves and scrolls are best-effort (a lost one is a few pixels); buttons, keys, text, power
- * actions and links are [Reliable]: numbered in one sequence, resent until acknowledged, applied once in
+ * actions, links, copy and Bluetooth requests (and the PC's answers) are [Reliable]: numbered in one sequence, resent until acknowledged, applied once in
  * order, so a press, release or typed letter is never lost or repeated.
  */
 sealed interface Message {
@@ -47,6 +47,18 @@ sealed interface Message {
      */
     data class Clip(override val seq: Int, val text: String, val last: Boolean, val truncated: Boolean = false) : Reliable
 
+    /** Phone → PC: send the PC's paired Bluetooth devices back as [BtList]s. */
+    data class BtListRequest(override val seq: Int) : Reliable
+
+    /** Phone → PC: connect or disconnect ([action], a [BtAction] code) the paired device at [address]. */
+    data class BtCommand(override val seq: Int, val action: Int, val address: Long) : Reliable
+
+    /**
+     * PC → phone: the PC's Bluetooth [status] and a piece of its paired devices (at most
+     * [Protocol.MAX_BT_PIECE_DEVICES]); [last] ends the list.
+     */
+    data class BtList(override val seq: Int, val status: BtStatus, val devices: List<BtDevice>, val last: Boolean) : Reliable
+
     /** Every [Reliable] up to and including [seq] arrived. */
     data class Ack(val seq: Int) : Message
 
@@ -70,6 +82,15 @@ sealed interface Message {
         private const val OPEN_URL: Byte = 11
         private const val COPY_REQUEST: Byte = 12
         private const val CLIP: Byte = 13
+        private const val BT_LIST_REQUEST: Byte = 14
+        private const val BT_COMMAND: Byte = 15
+        private const val BT_LIST: Byte = 16
+        private const val BT_LIST_LAST = 1
+        private const val BT_CONNECTED = 1
+        private const val BT_BUSY = 2
+        private const val BT_CONTROLLABLE = 4
+        private const val BT_FAILED = 8
+        private const val BT_NO_BATTERY = 255
         private const val CLIP_LAST = 1
         private const val CLIP_TRUNCATED = 2
 
@@ -103,6 +124,28 @@ sealed interface Message {
                     out.writeByte((if (m.last) CLIP_LAST else 0) or (if (m.truncated) CLIP_TRUNCATED else 0))
                     out.writeShort(utf8.size); out.write(utf8)
                 }
+                is BtListRequest -> { out.writeByte(BT_LIST_REQUEST.toInt()); out.writeInt(m.seq) }
+                is BtCommand -> {
+                    out.writeByte(BT_COMMAND.toInt()); out.writeInt(m.seq); out.writeByte(m.action)
+                    writeAddress(out, m.address)
+                }
+                is BtList -> {
+                    require(m.devices.size <= Protocol.MAX_BT_PIECE_DEVICES) { "too many devices" }
+                    out.writeByte(BT_LIST.toInt()); out.writeInt(m.seq)
+                    out.writeByte(if (m.last) BT_LIST_LAST else 0); out.writeByte(m.status.code); out.writeByte(m.devices.size)
+                    for (d in m.devices) {
+                        val name = d.name.toByteArray(Charsets.UTF_8)
+                        require(name.size <= Protocol.MAX_NAME_BYTES) { "device name too long" }
+                        writeAddress(out, d.address)
+                        out.writeByte(d.kind.code)
+                        out.writeByte(
+                            (if (d.connected) BT_CONNECTED else 0) or (if (d.busy) BT_BUSY else 0) or
+                                (if (d.controllable) BT_CONTROLLABLE else 0) or (if (d.failed) BT_FAILED else 0),
+                        )
+                        out.writeByte(d.battery?.coerceIn(0, 100) ?: BT_NO_BATTERY)
+                        out.writeByte(name.size); out.write(name)
+                    }
+                }
                 is Ack -> { out.writeByte(ACK.toInt()); out.writeInt(m.seq) }
                 is Ping -> { out.writeByte(PING.toInt()); out.writeInt(m.id) }
                 is Pong -> { out.writeByte(PONG.toInt()); out.writeInt(m.id) }
@@ -120,6 +163,9 @@ sealed interface Message {
             is OpenUrl -> 7 + m.url.toByteArray(Charsets.UTF_8).size
             is CopyRequest -> 5
             is Clip -> 8 + m.text.toByteArray(Charsets.UTF_8).size
+            is BtListRequest -> 5
+            is BtCommand -> 12
+            is BtList -> 8 + m.devices.sumOf { 10 + it.name.toByteArray(Charsets.UTF_8).size }
             is Ack, is Ping, is Pong -> 5
             Bye -> 1
         }
@@ -160,6 +206,31 @@ sealed interface Message {
                             if (len > Protocol.MAX_CLIP_PIECE_BYTES) return out
                             val text = String(ByteArray(len).also { buf.get(it) }, Charsets.UTF_8)
                             Clip(seq, text, flags and CLIP_LAST != 0, flags and CLIP_TRUNCATED != 0)
+                        }
+                        BT_LIST_REQUEST -> BtListRequest(buf.getInt())
+                        BT_COMMAND -> BtCommand(buf.getInt(), buf.get().toInt() and 0xFF, readAddress(buf))
+                        BT_LIST -> {
+                            val seq = buf.getInt()
+                            val last = buf.get().toInt() and BT_LIST_LAST != 0
+                            val status = BtStatus.of(buf.get().toInt() and 0xFF)
+                            val count = buf.get().toInt() and 0xFF
+                            if (count > Protocol.MAX_BT_PIECE_DEVICES) return out
+                            val devices = List(count) {
+                                val address = readAddress(buf)
+                                val kind = BtKind.of(buf.get().toInt() and 0xFF)
+                                val state = buf.get().toInt()
+                                val battery = (buf.get().toInt() and 0xFF).takeIf { it <= 100 }
+                                val len = buf.get().toInt() and 0xFF
+                                if (len > Protocol.MAX_NAME_BYTES) return out
+                                val name = DeviceName.clean(String(ByteArray(len).also { buf.get(it) }, Charsets.UTF_8))
+                                BtDevice(
+                                    address, name, kind,
+                                    connected = state and BT_CONNECTED != 0, busy = state and BT_BUSY != 0,
+                                    controllable = state and BT_CONTROLLABLE != 0, failed = state and BT_FAILED != 0,
+                                    battery = battery,
+                                )
+                            }
+                            BtList(seq, status, devices, last)
                         }
                         ACK -> Ack(buf.getInt())
                         PING -> Ping(buf.getInt())
@@ -213,6 +284,29 @@ sealed interface Message {
                 bytes += size
             }
             return pieces.ifEmpty { listOf("") } to false
+        }
+
+        /**
+         * The pieces to send [snapshot] in as [BtList]s (without sequence numbers): at most
+         * [Protocol.MAX_BT_DEVICES] devices, names cleaned and cut to [Protocol.MAX_NAME_BYTES].
+         */
+        fun btListPieces(snapshot: BtSnapshot): List<Pair<List<BtDevice>, Boolean>> {
+            val devices = snapshot.devices.take(Protocol.MAX_BT_DEVICES).map {
+                val name = DeviceName.clean(it.name).ifEmpty { BtDevice.formatAddress(it.address) }
+                it.copy(name = splitText(name, Protocol.MAX_NAME_BYTES).first())
+            }
+            val chunks = devices.chunked(Protocol.MAX_BT_PIECE_DEVICES).ifEmpty { listOf(emptyList()) }
+            return chunks.mapIndexed { i, chunk -> chunk to (i == chunks.lastIndex) }
+        }
+
+        private fun writeAddress(out: DataOutputStream, address: Long) {
+            for (i in 5 downTo 0) out.writeByte(((address shr (i * 8)) and 0xFF).toInt())
+        }
+
+        private fun readAddress(buf: ByteBuffer): Long {
+            var a = 0L
+            repeat(6) { a = (a shl 8) or (buf.get().toLong() and 0xFF) }
+            return a
         }
 
         private fun Float.finite(): Float = if (isFinite()) coerceIn(-10_000f, 10_000f) else 0f

@@ -2,7 +2,7 @@ package com.thumbpad.core.protocol
 
 /**
  * Numbers reliable events and keeps them until acked: the phone's (buttons, keys, text, power,
- * links, copy requests) and the PC's (clipboard text).
+ * links, copy and Bluetooth requests) and the PC's (clipboard text, Bluetooth devices).
  */
 class ReliableSender {
     private class Pending(val message: Message.Reliable, var lastSentAt: Long)

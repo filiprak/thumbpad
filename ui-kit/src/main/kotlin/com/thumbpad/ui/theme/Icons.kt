@@ -23,6 +23,11 @@ object ThumbpadIcons {
     val Power: ImageVector by lazy { glyph("Power", Glyphs.power) }
     val Link: ImageVector by lazy { glyph("Link", Glyphs.link) }
     val Copy: ImageVector by lazy { glyph("Copy", Glyphs.copy) }
+    val Bluetooth: ImageVector by lazy { glyph("Bluetooth", Glyphs.bluetooth) }
+    val Headphones: ImageVector by lazy { glyph("Headphones", Glyphs.headphones) }
+    val Speaker: ImageVector by lazy { glyph("Speaker", Glyphs.speaker) }
+    val Mouse: ImageVector by lazy { glyph("Mouse", Glyphs.mouse) }
+    val Gamepad: ImageVector by lazy { glyph("Gamepad", Glyphs.gamepad) }
 
     private fun glyph(name: String, path: String) =
         ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)

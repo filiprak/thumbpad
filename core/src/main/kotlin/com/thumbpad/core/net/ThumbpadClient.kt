@@ -4,6 +4,9 @@ import com.thumbpad.core.crypto.CryptoException
 import com.thumbpad.core.crypto.IkHandshake
 import com.thumbpad.core.crypto.KeyPair
 import com.thumbpad.core.crypto.secureRandom
+import com.thumbpad.core.protocol.BtAction
+import com.thumbpad.core.protocol.BtDevice
+import com.thumbpad.core.protocol.BtSnapshot
 import com.thumbpad.core.protocol.HandshakePayload
 import com.thumbpad.core.protocol.KeyCode
 import com.thumbpad.core.protocol.Message
@@ -85,12 +88,16 @@ class ThumbpadClient(
 
     private val socket = DatagramSocket().apply { soTimeout = 200 }
     private val reliable = ReliableSender()
-    /** The PC's reliable messages (clipboard text); a new one per session. */
+    /** The PC's reliable messages (clipboard text, Bluetooth devices); a new one per session. */
     @Volatile private var incoming = ReliableReceiver()
     private val clip = StringBuilder()
     private val _copied = MutableSharedFlow<CopiedText>(extraBufferCapacity = 4)
     /** Text the PC sent after [copyFromPc] (empty: it had none). */
     val copied: SharedFlow<CopiedText> = _copied
+    private val btPieces = ArrayList<BtDevice>()
+    private val _bluetooth = MutableSharedFlow<BtSnapshot>(extraBufferCapacity = 4)
+    /** The PC's Bluetooth devices, after [bluetoothDevices] or [bluetooth]. */
+    val bluetooth: SharedFlow<BtSnapshot> = _bluetooth
     private val outbox = Channel<Message>(Channel.UNLIMITED)
     private val connectedSignal = Channel<Unit>(Channel.CONFLATED)
 
@@ -143,6 +150,12 @@ class ThumbpadClient(
 
     /** Asks the PC to copy its selection and send the clipboard's text back (see [copied]). */
     fun copyFromPc() = sendReliable { Message.CopyRequest(it) }
+
+    /** Asks the PC for its paired Bluetooth devices (see [bluetooth]). */
+    fun bluetoothDevices() = sendReliable { Message.BtListRequest(it) }
+
+    /** Asks the PC to connect or disconnect a paired Bluetooth device (updates come on [bluetooth]). */
+    fun bluetooth(action: BtAction, address: Long) = sendReliable { Message.BtCommand(it, action.code, address) }
 
     /** Opens [url] in the PC's browser; it must pass [WebUrl.isAllowed] (see [WebUrl.normalize]). */
     fun openUrl(url: String) {
@@ -243,6 +256,7 @@ class ThumbpadClient(
         reliable.reset()
         incoming = ReliableReceiver()
         synchronized(clip) { clip.clear() }
+        synchronized(btPieces) { btPieces.clear() }
         session = TransportSession(p.index, remoteIndex, keys)
         endpoint = from
         lastHeard = clock()
@@ -263,7 +277,11 @@ class ThumbpadClient(
             is Message.Ack -> reliable.onAck(m.seq)
             is Message.Reliable -> {
                 reliableSeen = true
-                if (incoming.accept(m.seq) && m is Message.Clip) onClip(m)
+                if (incoming.accept(m.seq)) when (m) {
+                    is Message.Clip -> onClip(m)
+                    is Message.BtList -> onBtList(m)
+                    else -> Unit
+                }
             }
             else -> Unit
         }
@@ -278,6 +296,15 @@ class ThumbpadClient(
             clip.toString().also { clip.clear() }
         }
         _copied.tryEmit(CopiedText(text, m.truncated))
+    }
+
+    private fun onBtList(m: Message.BtList) {
+        val devices = synchronized(btPieces) {
+            btPieces += m.devices
+            if (!m.last) return
+            btPieces.toList().also { btPieces.clear() }
+        }
+        _bluetooth.tryEmit(BtSnapshot(m.status, devices))
     }
 
     private suspend fun sendLoop() {

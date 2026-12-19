@@ -95,7 +95,8 @@ Raw palette values sit in `Palette` (internal to `:design`).
 | `QrCode` | Renders a `QrMatrix` on a white card with quiet zone |
 
 Icons: stock Material "core" icons, plus `ThumbpadIcons` (`Computer`, `QrCode`, `Phone`,
-`Touchpad`, `Lock`, `Download`, `Keyboard`, `VolumeUp`, `VolumeDown`, `VolumeMute`, `Power`, `Link`, `Copy`)
+`Touchpad`, `Lock`, `Download`, `Keyboard`, `VolumeUp`, `VolumeDown`, `VolumeMute`, `Power`, `Link`, `Copy`,
+`Bluetooth`, `Headphones`, `Speaker`, `Mouse`, `Gamepad`)
 built from `Glyphs` path data.
 
 ## Principles

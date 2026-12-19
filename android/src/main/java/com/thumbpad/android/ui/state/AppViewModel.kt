@@ -18,6 +18,9 @@ import com.thumbpad.core.net.ClientState
 import com.thumbpad.core.net.CopiedText
 import com.thumbpad.core.net.ThumbpadClient
 import com.thumbpad.core.pairing.PairingOffer
+import com.thumbpad.core.protocol.BtAction
+import com.thumbpad.core.protocol.BtDevice
+import com.thumbpad.core.protocol.BtSnapshot
 import com.thumbpad.core.protocol.WebUrl
 import java.io.File
 import java.net.InetSocketAddress
@@ -128,6 +131,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         client?.copyFromPc()
     }
 
+    private val _bluetooth = MutableStateFlow<BtSnapshot?>(null)
+    /** The connected PC's Bluetooth devices (null until it sent them). */
+    val bluetooth: StateFlow<BtSnapshot?> = _bluetooth.asStateFlow()
+
+    private val _bluetoothFailed = MutableSharedFlow<BtDevice>(extraBufferCapacity = 4)
+    /** A device the PC just failed to connect or disconnect (as it is now). */
+    val bluetoothFailed: SharedFlow<BtDevice> = _bluetoothFailed
+
+    /** Asks the connected PC for its Bluetooth devices (they arrive on [bluetooth]). */
+    fun refreshBluetooth() {
+        client?.bluetoothDevices()
+    }
+
+    /** Connects or disconnects [device] on the PC; it shows as busy until the PC answers. */
+    fun toggleBluetooth(device: BtDevice) {
+        val c = client ?: return
+        c.bluetooth(if (device.connected) BtAction.Disconnect else BtAction.Connect, device.address)
+        _bluetooth.update { s -> s?.copy(devices = s.devices.map { if (it.address == device.address) it.copy(busy = true, failed = false) else it }) }
+    }
+
     /** The client the touchpad sends to (null while there is none). */
     val activeClient: ThumbpadClient? get() = client
 
@@ -173,6 +196,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             },
             viewModelScope.launch { c.copied.collect { _copied.emit(it) } },
+            viewModelScope.launch {
+                c.bluetooth.collect { snapshot ->
+                    _bluetooth.value = snapshot
+                    snapshot.devices.filter { it.failed }.forEach { _bluetoothFailed.emit(it) }
+                }
+            },
             // PCs found (or re-found on a new address) after the screen opened
             viewModelScope.launch {
                 discovery.found.collect {
@@ -188,6 +217,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         client = null
         clientJobs = emptyList()
         _session.value = null
+        _bluetooth.value = null
     }
 
     // --- Settings ------------------------------------------------------------------------------

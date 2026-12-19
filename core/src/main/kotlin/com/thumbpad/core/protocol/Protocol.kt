@@ -3,7 +3,7 @@ package com.thumbpad.core.protocol
 /** Protocol constants shared by the phone and the PC. See docs/PROTOCOL.md. */
 object Protocol {
     /** Bumped on any incompatible wire change; part of the Noise prologue and the mDNS TXT record. */
-    const val VERSION = 4
+    const val VERSION = 5
 
     /** mDNS / DNS-SD service type the PC advertises. */
     const val SERVICE_TYPE = "_thumbpad._udp"
@@ -40,6 +40,10 @@ object Protocol {
     /** Largest piece of clipboard text in one [Message.Clip], and the most text sent per copy. */
     const val MAX_CLIP_PIECE_BYTES = 800
     const val MAX_CLIP_BYTES = 64 * 1024
+
+    /** Most paired Bluetooth devices in one [Message.BtList], and the most the PC lists. */
+    const val MAX_BT_PIECE_DEVICES = 8
+    const val MAX_BT_DEVICES = 64
 
     /** Most bytes of reliable messages in one packet (the rest waits for the next one). */
     const val MAX_RELIABLE_BYTES = 900

@@ -7,7 +7,7 @@
 Use your **Android phone as a wireless touchpad** for your **Linux or Windows** computer. Pair
 once by scanning a QR code; after that the phone finds the computer on the network by itself.
 Type on it with the phone's keyboard, change its volume, open your saved websites in its browser,
-copy its selected text to the phone or put it to sleep. Everything is end-to-end encrypted, so nobody else on the same network can move your mouse.
+connect its Bluetooth headphones, copy its selected text to the phone or put it to sleep. Everything is end-to-end encrypted, so nobody else on the same network can move your mouse.
 
 <p align="center">
   <img src="docs/screenshots/android-touchpad.jpg" width="200" alt="Android touchpad, connected">
@@ -20,7 +20,8 @@ copy its selected text to the phone or put it to sleep. Everything is end-to-end
   two-finger tap = right click, three-finger tap = middle click, two-finger scroll (both axes,
   natural or classic), one-finger scroll along the pad's right edge, tap-and-drag, three quick
   taps = click and open the keyboard. Below the pad, within the thumb's reach: power, keyboard,
-  volume (down / mute / up), web shortcuts and a Right button that can be held. Speeds, acceleration and
+  volume (down / mute / up), web shortcuts, Bluetooth (swipe the row sideways for the buttons
+  that don't fit) and a Right button that can be held. Speeds, acceleration and
   scrolling are adjustable in Settings.
 - **Keyboard and controls:** type on the computer with the phone's keyboard (including
   suggestions and swipe typing; touch the pad to close it), change its volume or mute it, and put it to sleep or shut it
@@ -30,6 +31,11 @@ copy its selected text to the phone or put it to sleep. Everything is end-to-end
 - **Web shortcuts:** save websites on the phone (name and address) and tap one to open it in the
   computer's default browser. They show as a grid with each site's icon, fetched by the phone
   straight from the site; hold one to edit or delete it. Only `http`/`https` addresses are opened.
+- **Bluetooth devices:** the Bluetooth button lists the devices paired with the computer
+  (headphones, speakers, keyboards, mice, game controllers…) with their battery level where the
+  computer knows it; tap one to connect or disconnect it. New devices are paired on the computer.
+  Linux uses BlueZ (through `busctl`); on Windows only audio devices can be connected and
+  disconnected (by turning their audio services off and on), other devices are listed.
 - **Copy to the phone:** select text on the computer and tap the copy button at the top of the
   touchpad: the computer presses Ctrl+C and sends the copied text (up to 64 KB) to the phone's
   clipboard. In a terminal, where Ctrl+C stops the running program, copy with the terminal's own

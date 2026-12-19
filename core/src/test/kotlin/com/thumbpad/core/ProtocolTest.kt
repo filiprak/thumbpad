@@ -5,6 +5,11 @@ import com.thumbpad.core.crypto.KeyPair
 import com.thumbpad.core.net.RateLimiter
 import com.thumbpad.core.net.SourceRateLimiter
 import com.thumbpad.core.pairing.PairingOffer
+import com.thumbpad.core.protocol.BtAction
+import com.thumbpad.core.protocol.BtDevice
+import com.thumbpad.core.protocol.BtKind
+import com.thumbpad.core.protocol.BtSnapshot
+import com.thumbpad.core.protocol.BtStatus
 import com.thumbpad.core.protocol.DeviceName
 import com.thumbpad.core.protocol.HandshakePayload
 import com.thumbpad.core.protocol.KeyCode
@@ -53,6 +58,16 @@ class ProtocolTest {
             Message.Key(8, KeyCode.Backspace.code), Message.Text(9, "Zażółć 👍\n"), Message.Power(10, PowerAction.Sleep.code),
             Message.OpenUrl(11, "https://example.com/zażółć?q=1#top"),
             Message.CopyRequest(12), Message.Clip(13, "Zażółć 👍", last = false), Message.Clip(14, "", last = true, truncated = true),
+            Message.BtListRequest(15), Message.BtCommand(16, BtAction.Disconnect.code, 0xA1B2C3D4E5F6),
+            Message.BtList(
+                17, BtStatus.Ready,
+                listOf(
+                    BtDevice(0x0123456789AB, "Słuchawki 🎧", BtKind.Headphones, connected = true, battery = 80),
+                    BtDevice(0xFFFFFFFFFFFF, "Mouse", BtKind.Mouse, connected = false, busy = true, controllable = false, failed = true),
+                ),
+                last = false,
+            ),
+            Message.BtList(18, BtStatus.Off, emptyList(), last = true),
         )
         val bytes = Message.encode(msgs)
         assertEquals(msgs, Message.decode(bytes))
@@ -202,6 +217,25 @@ class ProtocolTest {
         assertTrue(cut.sumOf { it.length } <= Protocol.MAX_CLIP_BYTES)
         // Every piece fits one packet's reliable budget
         assertTrue(Message.encodedSize(Message.Clip(1, cut.first(), false)) <= Protocol.MAX_RELIABLE_BYTES)
+    }
+
+    @Test
+    fun `bluetooth devices are split into pieces with clean names`() {
+        assertEquals(listOf(emptyList<BtDevice>() to true), Message.btListPieces(BtSnapshot(BtStatus.Off, emptyList())))
+        val devices = (1..20).map { BtDevice(it.toLong(), "Ż".repeat(100) + "\u202E", BtKind.Speaker, connected = it % 2 == 0) }
+        val pieces = Message.btListPieces(BtSnapshot(BtStatus.Ready, devices))
+        assertEquals(listOf(false, false, true), pieces.map { it.second })
+        assertEquals(devices.map { it.address }, pieces.flatMap { it.first }.map { it.address })
+        val name = pieces.first().first.first().name
+        assertEquals("Ż".repeat(Protocol.MAX_NAME_BYTES / 2), name)
+        // A full piece fits one packet's reliable budget
+        assertTrue(Message.encodedSize(Message.BtList(1, BtStatus.Ready, pieces.first().first, false)) <= Protocol.MAX_RELIABLE_BYTES)
+        // A device without a usable name shows its address
+        val unnamed = Message.btListPieces(BtSnapshot(BtStatus.Ready, listOf(BtDevice(0xAABBCCDDEEFF, "\u200E ", BtKind.Other, false))))
+        assertEquals("AA:BB:CC:DD:EE:FF", unnamed.single().first.single().name)
+        assertEquals(0xAABBCCDDEEFF, BtDevice.parseAddress("aa:bb:cc:dd:ee:ff"))
+        assertNull(BtDevice.parseAddress("aa:bb:cc:dd:ee"))
+        assertNull(BtDevice.parseAddress("aa:bb:cc:dd:ee:gg"))
     }
 
     @Test

@@ -8,6 +8,8 @@ import com.thumbpad.core.crypto.keyId
 import com.thumbpad.core.net.ServerEvent
 import com.thumbpad.core.net.ThumbpadServer
 import com.thumbpad.core.pairing.PairingOffer
+import com.thumbpad.core.protocol.BtAction
+import com.thumbpad.core.protocol.BtSnapshot
 import com.thumbpad.core.protocol.KeyCode
 import com.thumbpad.core.protocol.MouseButton
 import com.thumbpad.core.protocol.PowerAction
@@ -22,11 +24,13 @@ import com.thumbpad.desktop.net.LocalNetwork
 import com.thumbpad.desktop.net.MdnsAdvertiser
 import com.thumbpad.desktop.store.DesktopStore
 import com.thumbpad.desktop.system.Autostart
+import com.thumbpad.desktop.system.Bluetooth
 import com.thumbpad.desktop.system.Browser
 import com.thumbpad.desktop.system.Clipboard
 import com.thumbpad.desktop.system.PowerControl
 import com.thumbpad.desktop.update.DesktopUpdater
 import com.thumbpad.ui.components.QrMatrix
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -83,7 +87,14 @@ class DesktopController(private val store: DesktopStore = DesktopStore()) : Auto
         override fun power(action: PowerAction) = runPower(action)
         override fun openUrl(url: String) = openInBrowser(url)
         override fun copySelection(reply: (String?) -> Unit) = copyToPhone(reply)
+        override fun bluetoothDevices(reply: (BtSnapshot) -> Unit) {
+            scope.launch(Dispatchers.IO) { reply(bluetoothSnapshot()) }
+        }
+        override fun bluetooth(action: BtAction, address: Long, reply: (BtSnapshot) -> Unit) = runBluetooth(action, address, reply)
     }
+
+    /** Bluetooth devices being connected or disconnected (at most one action each at a time). */
+    private val bluetoothBusy: MutableSet<Long> = ConcurrentHashMap.newKeySet()
 
     private val server = ThumbpadServer(store.identity, { pcName }, store, sink)
     private var mdns: MdnsAdvertiser? = null
@@ -225,6 +236,29 @@ class DesktopController(private val store: DesktopStore = DesktopStore()) : Auto
             val text = Clipboard.readText()
             reply(text)
             showNotice(if (text != null) "Sent the copied text to the phone" else "Nothing to copy: select some text first")
+        }
+    }
+
+    private fun bluetoothSnapshot(failed: Long? = null): BtSnapshot {
+        val snapshot = Bluetooth.snapshot()
+        return snapshot.copy(devices = snapshot.devices.map { it.copy(busy = it.address in bluetoothBusy, failed = it.address == failed) })
+    }
+
+    /** Sends the devices at once (this one busy) and again when done (marked if it failed). */
+    private fun runBluetooth(action: BtAction, address: Long, reply: (BtSnapshot) -> Unit) {
+        scope.launch(Dispatchers.IO) {
+            if (!bluetoothBusy.add(address)) {
+                reply(bluetoothSnapshot())
+                return@launch
+            }
+            try {
+                reply(bluetoothSnapshot())
+                val ok = Bluetooth.run(action, address)
+                bluetoothBusy.remove(address)
+                reply(bluetoothSnapshot(failed = address.takeIf { !ok }))
+            } finally {
+                bluetoothBusy.remove(address)
+            }
         }
     }
 

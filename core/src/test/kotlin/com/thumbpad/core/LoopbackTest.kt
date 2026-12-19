@@ -8,6 +8,11 @@ import com.thumbpad.core.net.ThumbpadClient
 import com.thumbpad.core.net.ThumbpadServer
 import com.thumbpad.core.net.TrustStore
 import com.thumbpad.core.net.increasingTimestamps
+import com.thumbpad.core.protocol.BtAction
+import com.thumbpad.core.protocol.BtDevice
+import com.thumbpad.core.protocol.BtKind
+import com.thumbpad.core.protocol.BtSnapshot
+import com.thumbpad.core.protocol.BtStatus
 import com.thumbpad.core.protocol.KeyCode
 import com.thumbpad.core.protocol.MouseButton
 import com.thumbpad.core.protocol.PowerAction
@@ -43,6 +48,7 @@ import org.junit.Test
 class LoopbackTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var clipboard: String? = null
+    @Volatile private var btDevices = (1..20).map { BtDevice(it.toLong(), "Device $it", BtKind.Headphones, connected = false) }
     private val events = CopyOnWriteArrayList<String>() // read while the server thread appends
     private val trusted = Collections.synchronizedSet(mutableSetOf<String>())
 
@@ -55,6 +61,12 @@ class LoopbackTest {
         override fun power(action: PowerAction) { events += "power $action" }
         override fun openUrl(url: String) { events += "url $url" }
         override fun copySelection(reply: (String?) -> Unit) { events += "copy"; reply(clipboard) }
+        override fun bluetoothDevices(reply: (BtSnapshot) -> Unit) = reply(BtSnapshot(BtStatus.Ready, btDevices))
+        override fun bluetooth(action: BtAction, address: Long, reply: (BtSnapshot) -> Unit) {
+            events += "bt $action ${BtDevice.formatAddress(address)}"
+            btDevices = btDevices.map { if (it.address == address) it.copy(connected = action == BtAction.Connect) else it }
+            reply(BtSnapshot(BtStatus.Ready, btDevices))
+        }
     }
     private val handshakes = Collections.synchronizedMap(mutableMapOf<String, Long>())
     private val trust = object : TrustStore {
@@ -109,6 +121,15 @@ class LoopbackTest {
         pairing.copyFromPc()
         assertEquals(CopiedText("", truncated = false), withTimeout(5_000) { nothing.await() })
         assertEquals(2, events.count { it == "copy" })
+
+        // Bluetooth: the device list comes back in pieces, reassembled once
+        val listed = async(start = CoroutineStart.UNDISPATCHED) { pairing.bluetooth.first() }
+        pairing.bluetoothDevices()
+        assertEquals(BtSnapshot(BtStatus.Ready, btDevices), withTimeout(5_000) { listed.await() })
+        val changed = async(start = CoroutineStart.UNDISPATCHED) { pairing.bluetooth.first() }
+        pairing.bluetooth(BtAction.Connect, 3)
+        assertTrue(withTimeout(5_000) { changed.await() }.devices.single { it.address == 3L }.connected)
+        assertTrue("bt Connect 00:00:00:00:00:03" in events)
         val typed = events.filter { it.startsWith("text") || it.startsWith("key") || it.startsWith("power") }
         assertEquals("text Hi", typed.first())
         assertEquals("key Enter", typed[1])

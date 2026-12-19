@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
@@ -37,6 +38,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -60,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -86,6 +89,10 @@ import com.thumbpad.android.touchpad.PadOutput
 import com.thumbpad.android.ui.state.AppViewModel
 import com.thumbpad.android.ui.state.Screen
 import com.thumbpad.core.net.ClientState
+import com.thumbpad.core.protocol.BtDevice
+import com.thumbpad.core.protocol.BtKind
+import com.thumbpad.core.protocol.BtSnapshot
+import com.thumbpad.core.protocol.BtStatus
 import com.thumbpad.core.protocol.KeyCode
 import com.thumbpad.core.protocol.MouseButton
 import com.thumbpad.core.protocol.PowerAction
@@ -95,6 +102,9 @@ import com.thumbpad.ui.components.AppDialog
 import com.thumbpad.ui.components.Banner
 import com.thumbpad.ui.components.ButtonStyle
 import com.thumbpad.ui.components.IconAction
+import com.thumbpad.ui.components.ListRow
+import com.thumbpad.ui.components.RowDivider
+import com.thumbpad.ui.components.Spinner
 import com.thumbpad.ui.components.Notice
 import com.thumbpad.ui.components.TextInput
 import com.thumbpad.ui.components.PillButton
@@ -160,6 +170,7 @@ fun TouchpadScreen(vm: AppViewModel, screen: Screen.Touchpad, onScanAgain: () ->
     var powerDialog by remember { mutableStateOf(false) }
     var volumeOpen by remember { mutableStateOf(false) }
     var shortcutsOpen by remember { mutableStateOf(false) }
+    var bluetoothOpen by remember { mutableStateOf(false) }
     // The bottom row's height, which the popups above it clear
     val padButtonHeight = ThumbpadTheme.sizes.padButtonHeight
     var actionSize by remember { mutableStateOf(padButtonHeight) }
@@ -191,6 +202,12 @@ fun TouchpadScreen(vm: AppViewModel, screen: Screen.Touchpad, onScanAgain: () ->
         }
     }
     val icons by vm.icons.collectAsStateWithLifecycle()
+    val bluetooth by vm.bluetooth.collectAsStateWithLifecycle()
+    LaunchedEffect(vm) {
+        vm.bluetoothFailed.collect { device ->
+            notice = if (device.connected) "Couldn't disconnect ${device.name}" else "Couldn't connect ${device.name}"
+        }
+    }
 
     val state = session?.state
     val connected = state is ClientState.Connected
@@ -237,28 +254,36 @@ fun TouchpadScreen(vm: AppViewModel, screen: Screen.Touchpad, onScanAgain: () ->
             }
             // Everything to tap sits in one row at the bottom, within the thumb's reach. Tapping the
             // pad is the left click, so that button's place goes to these actions: square ones (as
-            // big as fits, at most the pad button height) and the wider Right button.
+            // big as fits, at most the pad button height) and the wider Right button. Actions
+            // beyond the first few scroll sideways.
             BoxWithConstraints(Modifier.fillMaxWidth().padding(ThumbpadTheme.spacing.screen)) {
                 val gap = ThumbpadTheme.spacing.sm
-                val side = minOf(ThumbpadTheme.sizes.padButtonHeight, (maxWidth - gap * ACTIONS) / (ACTIONS + RIGHT_SHARE))
+                val side = minOf(ThumbpadTheme.sizes.padButtonHeight, (maxWidth - gap * VISIBLE_ACTIONS) / (VISIBLE_ACTIONS + RIGHT_SHARE))
                 LaunchedEffect(side) { actionSize = side }
+                val strip = minOf(side * ACTIONS + gap * (ACTIONS - 1), maxWidth - gap - side * RIGHT_SHARE)
                 Row(
                     Modifier.fillMaxWidth().height(side),
                     horizontalArrangement = Arrangement.spacedBy(gap),
                 ) {
-                    ActionButton(ThumbpadIcons.Power, "Shut down or sleep", Modifier.size(side), active = powerDialog, enabled = connected) {
-                        powerDialog = true
-                    }
-                    ActionButton(
-                        ThumbpadIcons.Keyboard, if (keyboardOpen) "Hide keyboard" else "Type on the computer", Modifier.size(side),
-                        active = keyboardOpen, enabled = connected || keyboardOpen,
-                    ) { keyboardOpen = !keyboardOpen }
-                    ActionButton(ThumbpadIcons.VolumeUp, "Volume controls", Modifier.size(side), active = volumeOpen, enabled = connected) {
-                        volumeOpen = !volumeOpen
-                    }
-                    ActionButton(ThumbpadIcons.Link, "Web shortcuts", Modifier.size(side), active = shortcutsOpen, enabled = connected) {
-                        keyboardOpen = false
-                        shortcutsOpen = !shortcutsOpen
+                    ActionStrip(Modifier.width(strip).fillMaxHeight(), gap) {
+                        ActionButton(ThumbpadIcons.Power, "Shut down or sleep", Modifier.size(side), active = powerDialog, enabled = connected) {
+                            powerDialog = true
+                        }
+                        ActionButton(
+                            ThumbpadIcons.Keyboard, if (keyboardOpen) "Hide keyboard" else "Type on the computer", Modifier.size(side),
+                            active = keyboardOpen, enabled = connected || keyboardOpen,
+                        ) { keyboardOpen = !keyboardOpen }
+                        ActionButton(ThumbpadIcons.VolumeUp, "Volume controls", Modifier.size(side), active = volumeOpen, enabled = connected) {
+                            volumeOpen = !volumeOpen
+                        }
+                        ActionButton(ThumbpadIcons.Link, "Web shortcuts", Modifier.size(side), active = shortcutsOpen, enabled = connected) {
+                            keyboardOpen = false
+                            shortcutsOpen = !shortcutsOpen
+                        }
+                        ActionButton(ThumbpadIcons.Bluetooth, "Bluetooth devices", Modifier.size(side), active = bluetoothOpen, enabled = connected) {
+                            keyboardOpen = false
+                            bluetoothOpen = !bluetoothOpen
+                        }
                     }
                     PadButton("Right", Modifier.weight(1f)) { down -> output.button(MouseButton.Right, down) }
                 }
@@ -288,6 +313,24 @@ fun TouchpadScreen(vm: AppViewModel, screen: Screen.Touchpad, onScanAgain: () ->
                 onEdit = { editing = it },
                 onAdd = { editing = NEW_SHORTCUT },
                 onDismiss = { shortcutsOpen = false },
+            )
+        }
+
+        if (bluetoothOpen && connected) {
+            BackHandler { bluetoothOpen = false }
+            // The PC answers with its devices; asked again now and then, to follow changes made there
+            LaunchedEffect(Unit) {
+                while (true) {
+                    vm.refreshBluetooth()
+                    delay(BLUETOOTH_REFRESH_MS)
+                }
+            }
+            BluetoothPopup(
+                barHeight = actionSize,
+                snapshot = bluetooth,
+                pcName = name,
+                onToggle = vm::toggleBluetooth,
+                onDismiss = { bluetoothOpen = false },
             )
         }
 
@@ -598,7 +641,136 @@ private fun ScrollStrip(modifier: Modifier) {
     }
 }
 
-/** A bottom-row action (keyboard, volume, shortcuts, power): an icon, accent-tinted while [active]. */
+/**
+ * The bottom row's square actions, scrolling sideways when they don't all fit; the edge that has
+ * more beyond it fades out.
+ */
+@Composable
+private fun ActionStrip(modifier: Modifier, gap: Dp, content: @Composable RowScope.() -> Unit) {
+    val scroll = rememberScrollState()
+    val background = ThumbpadTheme.colors.background
+    val fade = ThumbpadTheme.spacing.xl
+    Box(modifier) {
+        Row(Modifier.fillMaxSize().horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(gap), content = content)
+        if (scroll.canScrollBackward) {
+            Box(
+                Modifier.align(Alignment.CenterStart).fillMaxHeight().width(fade)
+                    .background(Brush.horizontalGradient(listOf(background, background.copy(alpha = 0f)))),
+            )
+        }
+        if (scroll.canScrollForward) {
+            Box(
+                Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(fade)
+                    .background(Brush.horizontalGradient(listOf(background.copy(alpha = 0f), background))),
+            )
+        }
+    }
+}
+
+/**
+ * The PC's paired Bluetooth devices, just above the bottom buttons: tapping one connects or
+ * disconnects it. Tapping anywhere else closes it.
+ */
+@Composable
+private fun BluetoothPopup(
+    barHeight: Dp,
+    snapshot: BtSnapshot?,
+    pcName: String,
+    onToggle: (BtDevice) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val spacing = ThumbpadTheme.spacing
+    val colors = ThumbpadTheme.colors
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(colors.scrim)
+            .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
+    ) {
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(start = spacing.screen, end = spacing.screen, top = spacing.screen, bottom = barHeight + spacing.screen + spacing.sm)
+                .fillMaxWidth()
+                .clip(ThumbpadTheme.shapes.dialog)
+                .background(colors.surfaceHigh)
+                .clickable(remember { MutableInteractionSource() }, indication = null) {} // swallow
+                .padding(vertical = spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(spacing.sm),
+        ) {
+            val inset = Modifier.padding(horizontal = spacing.lg)
+            Text(
+                "Bluetooth on $pcName".uppercase(),
+                style = ThumbpadTheme.type.overline,
+                color = colors.textTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = inset,
+            )
+            val message = when {
+                snapshot == null -> null
+                snapshot.status == BtStatus.Unavailable -> "Bluetooth is off or not available on $pcName."
+                snapshot.status == BtStatus.Off -> "Bluetooth is off on $pcName. Turn it on there to connect devices."
+                snapshot.devices.isEmpty() -> "No devices are paired with $pcName yet. Pair them in its Bluetooth settings."
+                else -> null
+            }
+            when {
+                snapshot == null -> Box(Modifier.fillMaxWidth().height(ThumbpadTheme.sizes.rowMinHeight), contentAlignment = Alignment.Center) { Spinner() }
+                message != null -> Text(message, style = ThumbpadTheme.type.bodySmall, color = colors.textSecondary, modifier = inset)
+                else -> Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    snapshot.devices.forEachIndexed { i, device ->
+                        if (i > 0) RowDivider()
+                        BluetoothRow(device, onToggle)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A paired device: its kind, name and state; tapping it connects or disconnects it. */
+@Composable
+private fun BluetoothRow(device: BtDevice, onToggle: (BtDevice) -> Unit) {
+    val colors = ThumbpadTheme.colors
+    val state = when {
+        device.busy -> if (device.connected) "Disconnecting…" else "Connecting…"
+        device.connected -> "Connected"
+        else -> "Not connected"
+    }
+    val battery = device.battery?.let { " · $it %" }.orEmpty()
+    ListRow(
+        title = device.name,
+        subtitle = state + battery,
+        subtitleColor = if (device.connected && !device.busy) colors.accent else colors.textSecondary,
+        leading = device.kind.icon(),
+        leadingTint = if (device.connected) colors.accent else colors.textSecondary,
+        onClick = if (device.controllable && !device.busy) ({ onToggle(device) }) else null,
+    ) {
+        when {
+            device.busy -> Spinner()
+            device.controllable -> Text(
+                if (device.connected) "Disconnect" else "Connect",
+                style = ThumbpadTheme.type.label,
+                color = colors.textSecondary,
+            )
+        }
+    }
+}
+
+private fun BtKind.icon(): ImageVector = when (this) {
+    BtKind.Headphones -> ThumbpadIcons.Headphones
+    BtKind.Speaker -> ThumbpadIcons.Speaker
+    BtKind.Keyboard -> ThumbpadIcons.Keyboard
+    BtKind.Mouse -> ThumbpadIcons.Mouse
+    BtKind.Gamepad -> ThumbpadIcons.Gamepad
+    BtKind.Phone -> ThumbpadIcons.Phone
+    BtKind.Computer -> ThumbpadIcons.Computer
+    BtKind.Other -> ThumbpadIcons.Bluetooth
+}
+
+/** A bottom-row action (keyboard, volume, shortcuts, power, Bluetooth): an icon, accent-tinted while [active]. */
 @Composable
 private fun ActionButton(
     icon: ImageVector,
@@ -728,8 +900,10 @@ private val NEW_SHORTCUT = Shortcut("", "", "")
 private const val TICK_MS = 20L
 private const val NOTICE_MS = 1_500L
 private const val SHORTCUT_COLUMNS = 4
-/** Square action buttons in the bottom row, and the Right button's width in their widths. */
-private const val ACTIONS = 4
+/** Square action buttons in the bottom row, how many show before it scrolls, and the Right button's width in their widths. */
+private const val ACTIONS = 5
+private const val VISIBLE_ACTIONS = 4
 private const val RIGHT_SHARE = 1.6f
+private const val BLUETOOTH_REFRESH_MS = 3_000L
 private const val REPEAT_DELAY_MS = 400L
 private const val REPEAT_EVERY_MS = 120L

@@ -6,6 +6,9 @@ import com.thumbpad.core.crypto.KeyPair
 import com.thumbpad.core.crypto.keyId
 import com.thumbpad.core.crypto.randomBytes
 import com.thumbpad.core.crypto.secureRandom
+import com.thumbpad.core.protocol.BtAction
+import com.thumbpad.core.protocol.BtDevice
+import com.thumbpad.core.protocol.BtSnapshot
 import com.thumbpad.core.protocol.HandshakePayload
 import com.thumbpad.core.protocol.KeyCode
 import com.thumbpad.core.protocol.Message
@@ -56,6 +59,13 @@ interface InputSink {
      * text (null if it holds none). Asked for by the phone, which gets the text.
      */
     fun copySelection(reply: (String?) -> Unit)
+    /** Calls [reply], from any thread, with the PC's Bluetooth state and paired devices. */
+    fun bluetoothDevices(reply: (BtSnapshot) -> Unit)
+    /**
+     * Connects or disconnects the paired device at [address]. Calls [reply], from any thread,
+     * with the devices as soon as it starts (that one [BtDevice.busy]) and again when done.
+     */
+    fun bluetooth(action: BtAction, address: Long, reply: (BtSnapshot) -> Unit)
 }
 
 /** The PC's list of paired phones, by static public key. */
@@ -104,7 +114,7 @@ class ThumbpadServer(
     ) {
         val keyId = keyId(publicKey)
         val receiver = ReliableReceiver()
-        /** The PC's own reliable messages to this phone (clipboard text). */
+        /** The PC's own reliable messages to this phone (clipboard text, Bluetooth devices). */
         val sender = ReliableSender()
         val pressed = HashSet<MouseButton>()
     }
@@ -287,7 +297,9 @@ class ThumbpadServer(
             is Message.Power -> PowerAction.of(m.code)?.let(sink::power)
             is Message.OpenUrl -> if (WebUrl.isAllowed(m.url)) sink.openUrl(m.url)
             is Message.CopyRequest -> sink.copySelection { text -> sendClip(peer, text) }
-            is Message.Clip -> Unit // only the PC sends these
+            is Message.BtListRequest -> sink.bluetoothDevices { sendBluetooth(peer, it) }
+            is Message.BtCommand -> BtAction.of(m.action)?.let { sink.bluetooth(it, m.address) { s -> sendBluetooth(peer, s) } }
+            is Message.Clip, is Message.BtList -> Unit // only the PC sends these
         }
     }
 
@@ -296,6 +308,15 @@ class ThumbpadServer(
         if (sessions[peer.session.localIndex] !== peer) return
         val (pieces, truncated) = Message.clipPieces(text)
         pieces.forEachIndexed { i, piece -> peer.sender.enqueue { Message.Clip(it, piece, i == pieces.lastIndex, truncated) } }
+        flush(peer)
+    }
+
+    /** Queues [snapshot] for [peer] as [Message.BtList]s (dropped if its session has ended). */
+    private fun sendBluetooth(peer: Peer, snapshot: BtSnapshot) {
+        if (sessions[peer.session.localIndex] !== peer) return
+        for ((devices, last) in Message.btListPieces(snapshot)) {
+            peer.sender.enqueue { Message.BtList(it, snapshot.status, devices, last) }
+        }
         flush(peer)
     }
 

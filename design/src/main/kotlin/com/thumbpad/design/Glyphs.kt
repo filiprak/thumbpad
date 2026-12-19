@@ -35,7 +35,7 @@ object Glyphs {
     /** Download arrow into a tray (updates). */
     const val download = "M11,3h2v9.17l3.59,-3.58L18,10l-6,6 -6,-6 1.41,-1.41L11,12.17z M5,18h14v2H5z"
 
-    // Material Design icons (Apache-2.0): keyboard, volume, power, link, copy
+    // Material Design icons (Apache-2.0): keyboard, volume, power, link, copy, Bluetooth devices
 
     /** Keyboard (opens the phone keyboard to type on the PC). */
     const val keyboard =
@@ -73,4 +73,33 @@ object Glyphs {
     const val copy =
         "M16,1H4c-1.1,0 -2,0.9 -2,2v14h2V3h12V1z" +
             "M19,5H8c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,2 2,2h11c1.1,0 2,-0.9 2,-2V7c0,-1.1 -0.9,-2 -2,-2z M19,21H8V7h11v14z"
+
+    /** Bluetooth rune (the PC's Bluetooth devices; a device of no known kind). */
+    const val bluetooth =
+        "M17.71,7.71L12,2h-1v7.59L6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 11,14.41V22h1l5.71,-5.71 -4.3,-4.29 4.3,-4.29z" +
+            "M13,5.83l1.88,1.88L13,9.59V5.83z M14.88,16.29L13,18.17v-3.76l1.88,1.88z"
+
+    /** Headphones. */
+    const val headphones =
+        "M12,1c-4.97,0 -9,4.03 -9,9v7c0,1.66 1.34,3 3,3h3v-8H5v-2c0,-3.87 3.13,-7 7,-7s7,3.13 7,7v2h-4v8h3" +
+            "c1.66,0 3,-1.34 3,-3v-7c0,-4.97 -4.03,-9 -9,-9z"
+
+    /** Speaker box. */
+    const val speaker =
+        "M17,2H7c-1.1,0 -2,0.9 -2,2v16c0,1.1 0.9,1.99 2,1.99L17,22c1.1,0 2,-0.9 2,-2V4c0,-1.1 -0.9,-2 -2,-2z" +
+            "M12,4c1.1,0 2,0.9 2,2s-0.9,2 -2,2c-1.11,0 -2,-0.9 -2,-2s0.89,-2 2,-2z" +
+            "M12,20c-2.76,0 -5,-2.24 -5,-5s2.24,-5 5,-5 5,2.24 5,5 -2.24,5 -5,5z" +
+            "M12,12c-1.66,0 -3,1.34 -3,3s1.34,3 3,3 3,-1.34 3,-3 -1.34,-3 -3,-3z"
+
+    /** Mouse. */
+    const val mouse =
+        "M13,1.07V9h7c0,-4.08 -3.05,-7.44 -7,-7.93z M4,15c0,4.42 3.58,8 8,8s8,-3.58 8,-8v-4H4v4z" +
+            "M11,1.07C7.05,1.56 4,4.92 4,9h7V1.07z"
+
+    /** Game controller. */
+    const val gamepad =
+        "M21,6H3c-1.1,0 -2,0.9 -2,2v8c0,1.1 0.9,2 2,2h18c1.1,0 2,-0.9 2,-2V8c0,-1.1 -0.9,-2 -2,-2z" +
+            "M11,13H8v3H6v-3H3v-2h3V8h2v3h3v2z" +
+            "M15.5,15c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5z" +
+            "M19.5,12c-0.83,0 -1.5,-0.67 -1.5,-1.5S18.67,9 19.5,9s1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5z"
 }
